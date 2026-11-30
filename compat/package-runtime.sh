@@ -39,13 +39,25 @@ c_drive_link="$dosdevices/c:"
   echo "[cfw] prepared prefix has invalid portable C: mapping: $c_drive_link" >&2
   exit 65
 }
+
+# Shell supplies an external Desktop for the default user. Wine 11.23 also
+# copied that exact link into the Default template during prefix initialization.
+# Omit both known aliases from the transport; other absolute links still fail.
+excluded=()
+for profile in abc Default; do
+  path="drive_c/users/$profile/Desktop"
+  link="$prefix/$path"
+  if [[ -L "$link" && "$(readlink "$link")" == /config/Desktop ]]; then
+    excluded+=(-path "./$path" -prune -o)
+  fi
+done
 while IFS= read -r -d '' link; do
-  target="$(readlink "$link")"
+  target="$(readlink "$prefix/${link#./}")"
   if [[ "$target" == /* ]]; then
     echo "[cfw] prepared prefix contains an absolute symlink: $link -> $target" >&2
     exit 66
   fi
-done < <(find "$prefix" -path "$dosdevices" -prune -o -type l -print0)
+done < <(cd "$prefix" && find . -path './dosdevices' -prune -o "${excluded[@]}" -type l -print0)
 
 # Normalize every archive-visible input that may otherwise vary by build host:
 # lexical order, tar/PAX format, volatile PAX metadata, ownership, timestamp,
@@ -54,7 +66,7 @@ done < <(find "$prefix" -path "$dosdevices" -prune -o -type l -print0)
 (
   cd "$prefix"
   {
-    find . -path './dosdevices' -prune -o -print
+    find . -path './dosdevices' -prune -o "${excluded[@]}" -print
     printf '%s\n' './dosdevices' './dosdevices/c:'
   } | LC_ALL=C sort -u | tar \
     --no-recursion \
