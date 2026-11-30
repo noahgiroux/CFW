@@ -13,7 +13,13 @@ test "$(podman image inspect --format '{{index .Config.Labels "org.pelagian.cage
 mkdir "$output" "$output/tools"
 revision="$(git -C "$root" rev-parse HEAD)"
 epoch="$(git -C "$root" show -s --format=%ct "$revision")"
-bash "$root/compat/compile-installer.sh" "$output/tools/ChoCinstaller.exe"
+if [[ -n "${CFW_CANDIDATE_INSTALLER:-}" ]]; then
+    # Allows a separate, isolated compiler job. Its exact bytes are included
+    # in CFW's normal runtime evidence.
+    install -m 0644 "$CFW_CANDIDATE_INSTALLER" "$output/tools/ChoCinstaller.exe"
+else
+    bash "$root/compat/compile-installer.sh" "$output/tools/ChoCinstaller.exe"
+fi
 name="cfw-candidate-$$"
 trap 'podman rm --force --ignore "$name" >/dev/null 2>&1 || true' EXIT
 script='set -Eeuo pipefail
