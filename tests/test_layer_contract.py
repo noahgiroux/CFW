@@ -297,9 +297,6 @@ class LayerContractTests(unittest.TestCase):
         self.assertIn('choco_package_launcher=(wineconsole "$choco_win")', source)
         self.assertIn('choco_working_directory="$wine_prefix/drive_c"', source)
         self.assertIn('cd "$choco_working_directory"', source)
-        self.assertIn('desktop_link="$wine_prefix/drive_c/users/abc/Desktop"', source)
-        self.assertIn('readlink "$desktop_link"', source)
-        self.assertIn('rm -f -- "$desktop_link"', source)
         self.assertLess(
             source.index('cd "$choco_working_directory"'),
             source.index('mark_stage prove-runtime'),
@@ -457,7 +454,7 @@ class LayerContractTests(unittest.TestCase):
         self.assertIn('sudo rm -rf -- "$out"', workflow)
         self.assertLess(
             workflow.index('sudo rm -rf -- "$out"'),
-            workflow.index('docker run --name "$container_name"'),
+            workflow.index('podman run --name "$container_name"'),
         )
         self.assertIn('[[ ! -L "$output_root" && ! -L "$logs" ]]', source)
         self.assertIn("No output was attributed to this workflow attempt.", workflow)
@@ -819,7 +816,6 @@ class LayerContractTests(unittest.TestCase):
     def test_runtime_archive_packaging_is_byte_reproducible(self) -> None:
         packager = ROOT / "compat" / "package-runtime.sh"
         source = packager.read_text(encoding="utf-8")
-        self.assertIn('find "$prefix" -path "$dosdevices" -prune -o -type l -print0', source)
         for token in (
             "--sort=name",
             "--format=posix",
@@ -851,6 +847,10 @@ class LayerContractTests(unittest.TestCase):
                 dosdevices = prefix / "dosdevices"
                 dosdevices.mkdir()
                 (dosdevices / "c:").symlink_to("../drive_c")
+                for profile in ("abc", "Default"):
+                    desktop = prefix / "drive_c" / "users" / profile / "Desktop"
+                    desktop.parent.mkdir(parents=True)
+                    desktop.symlink_to("/config/Desktop")
             archives = [root / "a.tar.gz", root / "b.tar.gz"]
             environment = {**os.environ, "SOURCE_DATE_EPOCH": "1700000000"}
             for prefix, archive in zip(prefixes, archives):
@@ -862,7 +862,7 @@ class LayerContractTests(unittest.TestCase):
             self.assertEqual(archives[0].read_bytes(), archives[1].read_bytes())
             unsafe_prefix = root / "prefix-unsafe"
             (unsafe_prefix / "drive_c/users/abc").mkdir(parents=True)
-            (unsafe_prefix / "drive_c/users/abc/Desktop").symlink_to("/config/Desktop")
+            (unsafe_prefix / "drive_c/users/abc/Desktop").symlink_to("/config/Other")
             unsafe_dosdevices = unsafe_prefix / "dosdevices"
             unsafe_dosdevices.mkdir()
             (unsafe_dosdevices / "c:").symlink_to("../drive_c")
@@ -877,6 +877,9 @@ class LayerContractTests(unittest.TestCase):
             self.assertIn("absolute symlink", rejected.stderr)
             with tarfile.open(archives[0], "r:gz") as archive:
                 members = {member.name: member for member in archive.getmembers()}
+                for profile in ("abc", "Default"):
+                    self.assertNotIn(f"./drive_c/users/{profile}/Desktop", members)
+                    self.assertTrue((prefixes[0] / "drive_c" / "users" / profile / "Desktop").is_symlink())
                 self.assertIn("./dosdevices", members)
                 self.assertIn("./dosdevices/c:", members)
                 self.assertTrue(members["./dosdevices/c:"].issym())
@@ -892,7 +895,7 @@ class LayerContractTests(unittest.TestCase):
     def test_runtime_workflow_resolves_image_digest_and_publishes_tagged_assets(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "build-container-runtime.yml").read_text(encoding="utf-8")
 
-        self.assertIn("docker image inspect", workflow)
+        self.assertIn("podman image inspect", workflow)
         self.assertIn("CFW_WINE_IMAGE", workflow)
         self.assertIn('"${{ steps.image.outputs.image }}" \\', workflow)
         self.assertIn("cfw-runtime-v*", workflow)
@@ -956,6 +959,7 @@ class LayerContractTests(unittest.TestCase):
         self.assertIn("ghcr.io/pelagians/cage-wine@sha256:", workflow)
         self.assertIn("Reject non-digest manual image", workflow)
         self.assertNotIn("docker run --privileged", workflow)
+        self.assertNotIn("--privileged", workflow)
 
     def test_prepared_runtime_binds_universal_session_contract(self) -> None:
         contract = json.loads((ROOT / "compat" / "contract.json").read_text(encoding="utf-8"))
@@ -981,7 +985,7 @@ class LayerContractTests(unittest.TestCase):
         self.assertIn("exec /bin/bash /src/compat/build-runtime.sh /out", workflow)
         self.assertIn("container-exit-code", workflow)
         self.assertIn("task-exit-code", workflow)
-        self.assertIn("docker wait", workflow)
+        self.assertIn("podman wait", workflow)
         self.assertNotIn("--entrypoint", workflow)
 
     def test_runtime_workflow_targets_contract_wine_inventory(self) -> None:

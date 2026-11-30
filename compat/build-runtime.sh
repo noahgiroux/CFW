@@ -58,7 +58,6 @@ unset CFW_CONTAINER_BUILDER
 unset WINEDLLOVERRIDES
 
 CFW_RUNTIME_INPUTS_SHA256="$(sha256sum "$runtime_inputs" | awk '{print $1}')"
-CFW_CONTRACT_SHA256="$(sha256sum "$compat_contract" | awk '{print $1}')"
 CFW_INSTALLER_SHA256="$(sha256sum "$compiled_installer" | awk '{print $1}')"
 CFW_SOURCE_REVISION="${CFW_SOURCE_REVISION:?CFW_SOURCE_REVISION must be the exact source commit}"
 CFW_WINE_IMAGE="${CFW_WINE_IMAGE:?CFW_WINE_IMAGE must be the digest-pinned Wine producer image}"
@@ -77,7 +76,7 @@ if [[ ! "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]; then
   echo "[cfw] SOURCE_DATE_EPOCH must be a non-negative integer" >&2
   exit 64
 fi
-export CFW_RUNTIME_INPUTS_SHA256 CFW_CONTRACT_SHA256 CFW_INSTALLER_SHA256 CFW_SOURCE_REVISION CFW_WINE_IMAGE SOURCE_DATE_EPOCH
+export CFW_RUNTIME_INPUTS_SHA256 CFW_INSTALLER_SHA256 CFW_SOURCE_REVISION CFW_WINE_IMAGE SOURCE_DATE_EPOCH
 
 on_error() {
   rc="$?"
@@ -114,6 +113,27 @@ input_value() {
 }
 
 CFW_RUNTIME_ID="$(input_value runtimeId)"
+if [[ "${CFW_CANDIDATE_BUILD:-0}" == 1 ]]; then
+  # Vary only the selected Wine version. All producer proof requirements,
+  # download locks and release-mode defaults remain owned by CFW.
+  compat_contract="$work/candidate-contract.json"
+  python3 - "$repo_root/compat/contract.json" "$compat_contract" "$CFW_EXPECTED_WINE_VERSION" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+version = re.fullmatch(r"wine-(11\.(?:0|[1-9][0-9]*))", sys.argv[3])
+if not version:
+    raise SystemExit("the candidate producer contract supports exact Wine 11 builds")
+contract = json.loads(Path(sys.argv[1]).read_text())
+contract["build"]["wineCandidates"] = [version[1]]
+with Path(sys.argv[2]).open("x") as generated:
+    generated.write(json.dumps(contract, indent=2, sort_keys=True) + "\n")
+PY
+fi
+CFW_CONTRACT_SHA256="$(sha256sum "$compat_contract" | awk '{print $1}')"
+export CFW_CONTRACT_SHA256
 mapfile -t contract_identity < <(python3 - "$compat_contract" <<'PY2'
 import json
 import re
@@ -797,13 +817,6 @@ python3 "$repo_root/compat/runtime_evidence.py" evidence "$metadata" --logs "$lo
   --probe-dir "$probe_dir"
 
 mark_stage package-runtime
-# The universal desktop session creates this host-bound convenience link. It is
-# not part of the prepared Windows runtime and must not cross the artifact
-# boundary into a consumer-controlled extraction root.
-desktop_link="$wine_prefix/drive_c/users/abc/Desktop"
-if [[ -L "$desktop_link" && "$(readlink "$desktop_link")" == "/config/Desktop" ]]; then
-  rm -f -- "$desktop_link"
-fi
 mkdir -p "$wine_prefix/.cfw"
 cp -f "$metadata" "$wine_prefix/.cfw/runtime.json"
 archive="$output_root/$artifact_name.tar.gz"

@@ -102,7 +102,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64
+          sudo apt-get install -y gcc-mingw-w64-x86-64 podman uidmap slirp4netns fuse-overlayfs
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
           bash compat/compile-installer.sh compat/ChoCinstaller-under-test.exe
 
       - name: Reject non-digest manual image
@@ -120,8 +121,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker pull "$IMAGE"
-          image_ref="$(docker image inspect "$IMAGE" --format '{{index .RepoDigests 0}}')"
+          podman pull "$IMAGE"
+          image_ref="$(podman image inspect "$IMAGE" --format '{{index .RepoDigests 0}}')"
           [[ "$image_ref" =~ ^ghcr\.io/pelagians/cage-wine@sha256:[0-9a-f]{64}$ ]]
           printf 'image=%s\n' "$image_ref" >> "$GITHUB_OUTPUT"
 
@@ -130,8 +131,8 @@ jobs:
         run: |
           set -euo pipefail
           image_ref='${{ steps.image.outputs.image }}'
-          entrypoint="$(docker image inspect "$image_ref" --format '{{json .Config.Entrypoint}}')"
-          session_contract="$(docker image inspect "$image_ref" --format '{{index .Config.Labels "org.pelagian.cage.session-contract"}}')"
+          entrypoint="$(podman image inspect "$image_ref" --format '{{json .Config.Entrypoint}}')"
+          session_contract="$(podman image inspect "$image_ref" --format '{{index .Config.Labels "org.pelagian.cage.session-contract"}}')"
           if [ "$entrypoint" != '["/init"]' ]; then
             echo "::error title=Invalid Cage runtime entrypoint::expected=[\"/init\"] actual=$entrypoint image=$image_ref"
             exit 69
@@ -140,11 +141,11 @@ jobs:
             echo "::error title=Invalid Cage session contract::expected=cage.selkies-wayland/v1 actual=$session_contract image=$image_ref"
             exit 69
           fi
-          probe_id="$(docker create "$image_ref")"
+          probe_id="$(podman create "$image_ref")"
           probe_dir="$(mktemp -d)"
-          trap 'docker rm -f "$probe_id" >/dev/null 2>&1 || true; rm -rf "$probe_dir"' EXIT
-          if ! docker cp "$probe_id:/usr/local/bin/pelagian-shell-consumer" "$probe_dir/consumer" \
-              || ! docker cp "$probe_id:/defaults/autostart_wayland" "$probe_dir/autostart" \
+          trap 'podman rm -f "$probe_id" >/dev/null 2>&1 || true; rm -rf "$probe_dir"' EXIT
+          if ! podman cp "$probe_id:/usr/local/bin/pelagian-shell-consumer" "$probe_dir/consumer" \
+              || ! podman cp "$probe_id:/defaults/autostart_wayland" "$probe_dir/autostart" \
               || ! test -x "$probe_dir/consumer" || ! test -x "$probe_dir/autostart"; then
             echo "::error title=Invalid Cage Shell hook::image lacks the executable consumer hook or Shell autostart: $image_ref"
             exit 69
@@ -177,10 +178,11 @@ jobs:
           )"
           build_script_b64="$(printf '%s' "$build_script" | base64 -w0)"
           container_name="cfw-runtime-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.wine }}"
-          cleanup() { docker rm -f "$container_name" >/dev/null 2>&1 || true; }
+          cleanup() { podman rm -f "$container_name" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           set +e
-          docker run --name "$container_name" \
+          timeout 120m podman run --name "$container_name" --pull never --userns=keep-id --user 0:0 \
+            --shm-size 2g --pids-limit 768 --http-proxy=false --image-volume ignore \
             -e PUID="$PUID" \
             -e PGID="$PGID" \
             -e CAGE_BUILD_SCRIPT_B64="$build_script_b64" \
@@ -197,11 +199,11 @@ jobs:
             -v "$out:/out" \
             "${{ steps.image.outputs.image }}" \
             2>&1 | tee "$out/workflow.log"
-          docker_rc=${PIPESTATUS[0]}
-          init_rc="$(docker wait "$container_name")"
-          docker cp "$container_name:/opt/cage/logs/container-exit-code" "$out/container-exit-code" 2>/dev/null
+          engine_rc=${PIPESTATUS[0]}
+          init_rc="$(timeout 15s podman wait "$container_name")"
+          podman cp "$container_name:/opt/cage/logs/container-exit-code" "$out/container-exit-code" 2>/dev/null
           receipt_rc=$?
-          docker cp "$container_name:/var/lib/cage/state/task-exit-code" "$out/task-exit-code" 2>/dev/null
+          podman cp "$container_name:/var/lib/cage/state/task-exit-code" "$out/task-exit-code" 2>/dev/null
           state_rc=$?
           set -e
           rc=70
@@ -210,7 +212,7 @@ jobs:
              [ "$(cat "$out/container-exit-code")" = "$(cat "$out/task-exit-code")" ]; then
             rc="$(cat "$out/container-exit-code")"
           else
-            echo "[cfw] missing or inconsistent universal task exit receipts (docker=$docker_rc init=$init_rc receipt=$receipt_rc state=$state_rc)" >&2
+            echo "[cfw] missing or inconsistent universal task exit receipts (podman=$engine_rc init=$init_rc receipt=$receipt_rc state=$state_rc)" >&2
           fi
           cleanup
           trap - EXIT
