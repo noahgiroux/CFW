@@ -207,15 +207,16 @@ fetch_input() {
 }
 
 winepath_to_windows() {
-  local label="$1" host_path="$2" log settle_log status converted rc settle_rc
+  local label="$1" host_path="$2" log diagnostic_log settle_log status converted rc settle_rc
   local -a converted_lines
   log="$logs/winepath-${label}.log"
+  diagnostic_log="$logs/winepath-${label}-stderr.log"
   settle_log="$logs/winepath-${label}-settle.log"
   status="$logs/winepath-${label}.status"
-  rm -f "$log" "$settle_log" "$status"
+  rm -f "$log" "$diagnostic_log" "$settle_log" "$status"
   trap - ERR
   set +e
-  timeout --kill-after=10s 60s winepath -w "$host_path" >"$log" 2>&1
+  timeout --kill-after=10s 60s winepath -w "$host_path" >"$log" 2>"$diagnostic_log"
   rc="$?"
   timeout --kill-after=10s 60s wineserver -w >"$settle_log" 2>&1
   settle_rc="$?"
@@ -225,7 +226,8 @@ winepath_to_windows() {
   if [[ "$rc" -ne 0 || "$settle_rc" -ne 0 ]]; then
     printf '[cfw] Wine path conversion failed: label=%s process=%s settle=%s host_path=%s prefix=%s dll_overrides=%s\n' \
       "$label" "$rc" "$settle_rc" "$host_path" "$WINEPREFIX" "${WINEDLLOVERRIDES:-<unset>}" >&2
-    cat "$log" >&2 || true
+     cat "$log" >&2 || true
+    cat "$diagnostic_log" >&2 || true
     cat "$settle_log" >&2 || true
     return 70
   fi
