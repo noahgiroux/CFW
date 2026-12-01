@@ -27,14 +27,22 @@ bash compat/diagnostics/qualify.sh "$scratch/carrier/target.json" \
 ```
 
 An external build system can pass its own `cfw.runner-target/v1` file to
-`qualify.sh`. The baseline matrix deliberately fixes five regression controls;
-it is not needed to invoke a newer exact candidate. The target binds runner
+`qualify.sh`, or invoke the full producer with
+`bash compat/qualify-cage-candidate.sh --target target.json output`.
+The baseline matrix deliberately fixes five regression controls; it is not
+needed to invoke a newer exact candidate. The target binds runner
 family and release, underlying Wine version, OCI manifest and config, source
 revision and candidate label where offered by Cage, platform, Windows
 architectures, prefix and loader, and session contract. CFW adds its commit and
 dependency-lock hash and independently re-observes Wine launcher, wineserver
 and loader-module hashes inside the task. The presence of loader modules does
 not substitute for executing both Windows architectures.
+
+Using `--target` produces a v4 compatibility contract, v3 build evidence, and
+v2 prepared-runtime manifest. The manifest is a producer candidate and must
+still undergo separate Cage qualification before release. The existing
+three-argument Wine producer and release workflow retain their current
+contract, manifest and evidence versions.
 
 The staged PowerShell MSI is the same input that CFW installs, extracted without
 applying installer state or CFW policy. The independent managed PE invokes the

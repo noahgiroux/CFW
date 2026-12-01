@@ -13,6 +13,7 @@ import subprocess
 
 TARGET_SCHEMA = "cfw.runner-target/v1"
 BINDING_SCHEMA = "cfw.runner-binding/v1"
+CONTRACT_SCHEMA = "cfw.compatibility-contract/v4"
 SESSION = "cage.selkies-wayland/v1"
 HEX64 = r"[a-f0-9]{64}"
 WINE_VERSION = r"[1-9][0-9]*\.(?:0|[1-9][0-9]*)"
@@ -157,6 +158,28 @@ def bind(target: dict, root: Path) -> dict:
             "dependencyLockSha256": sha256(root / "compat/runtime-inputs.json")}
 
 
+def prepare_contract(binding_path: Path, revision: str, image: str, expected_wine: str, root: Path) -> dict:
+    binding = read_json(binding_path)
+    require(matches(r"[a-f0-9]{40}", revision) and binding.get("cfwRevision") == revision
+            and binding.get("schemaVersion") == BINDING_SCHEMA
+            and binding.get("dependencyLockSha256") == sha256(root / "compat/runtime-inputs.json"),
+            "runner binding, CFW revision or dependency lock does not match")
+    target = binding["target"]
+    validate_target(target)
+    observed = observe()
+    validate_observation(target, observed)
+    require(binding["observed"] == observed and target["image"] == image
+            and observed["wineVersion"] == expected_wine,
+            "runner image, version or executable identities changed since OCI inspection")
+    contract = read_json(root / "compat/contract.json")
+    contract["schemaVersion"] = CONTRACT_SCHEMA
+    contract["build"]["wineCandidates"] = [target["wineVersion"]]
+    contract["build"]["expectedWineExecutableVersion"] = observed["wineVersion"]
+    contract["build"]["runnerBindingSha256"] = sha256(binding_path)
+    contract["artifact"]["runtimeCompatibility"] = "exact-runner-binding"
+    return contract
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -166,12 +189,22 @@ def main() -> None:
     verify = commands.add_parser("verify")
     verify.add_argument("binding", type=Path)
     verify.add_argument("revision")
+    contract = commands.add_parser("contract")
+    contract.add_argument("binding", type=Path)
+    contract.add_argument("revision")
+    contract.add_argument("image")
+    contract.add_argument("wine_version")
+    contract.add_argument("output", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     if args.command == "observe":
         print(json.dumps(observe(), sort_keys=True))
     elif args.command == "bind":
         print(json.dumps(bind(read_json(args.target), root), indent=2, sort_keys=True))
+    elif args.command == "contract":
+        generated = prepare_contract(args.binding, args.revision, args.image, args.wine_version, root)
+        with args.output.open("x", encoding="utf-8") as out:
+            out.write(json.dumps(generated, indent=2, sort_keys=True) + "\n")
     else:
         binding = read_json(args.binding)
         require(matches(r"[a-f0-9]{40}", args.revision) and binding.get("cfwRevision") == args.revision

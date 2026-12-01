@@ -171,6 +171,35 @@ class RuntimeEvidenceTests(unittest.TestCase):
             self.assertFalse(manifest.exists())
             self.assertFalse(checksum.exists())
 
+    def test_runner_bound_candidate_seals_its_exact_binding(self):
+        binding = self.root / "runner-binding.json"
+        runner = {"schemaVersion": "cfw.runner-binding/v1", "cfwRevision": os.environ["CFW_SOURCE_REVISION"],
+                  "dependencyLockSha256": os.environ["CFW_RUNTIME_INPUTS_SHA256"],
+                  "target": {"image": os.environ["CFW_WINE_IMAGE"], "sessionContract": os.environ["CFW_WINE_SESSION_CONTRACT"]},
+                  "observed": {"wineVersion": os.environ["CFW_OBSERVED_WINE_VERSION"]}}
+        binding.write_text(json.dumps(runner))
+        contract = json.loads(self.contract.read_text())
+        contract["schemaVersion"] = "cfw.compatibility-contract/v4"
+        contract["build"]["runnerBindingSha256"] = sha256_file(binding)
+        contract_path = self.root / "contract.json"
+        contract_path.write_text(json.dumps(contract))
+        with patch.dict(os.environ, {"CFW_CONTRACT_SCHEMA": contract["schemaVersion"],
+                                      "CFW_CONTRACT_SHA256": sha256_file(contract_path),
+                                      "CFW_RUNNER_BINDING": str(binding)}):
+            self.assertTrue(self.produce())
+            archive = self.root / "prefix.tar.gz"
+            archive.write_bytes(b"test archive")
+            manifest = self.root / "manifest.json"
+            write_manifest(self.evidence, manifest, archive, contract_path)
+            sealed = json.loads(manifest.read_text())
+            self.assertEqual(sealed["schemaVersion"], "cfw.prepared-runtime-manifest/v2")
+            self.assertEqual(sealed["runnerBinding"], runner)
+            self.assertEqual(sealed["runnerBindingSha256"], sha256_file(binding))
+            runner["target"]["image"] += "x"
+            binding.write_text(json.dumps(runner))
+            with self.assertRaisesRegex(ValueError, "does not agree"):
+                self.produce()
+
 
 if __name__ == "__main__":
     unittest.main()

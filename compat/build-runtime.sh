@@ -68,7 +68,7 @@ if [[ ! "$CFW_SOURCE_REVISION" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
   echo "[cfw] CFW_SOURCE_REVISION must be a full lowercase Git commit SHA" >&2
   exit 64
 fi
-if [[ ! "$CFW_WINE_IMAGE" =~ ^ghcr\.io/pelagians/cage-wine@sha256:[0-9a-f]{64}$ ]]; then
+if [[ -z "${CFW_RUNNER_BINDING:-}" && ! "$CFW_WINE_IMAGE" =~ ^ghcr\.io/pelagians/cage-wine@sha256:[0-9a-f]{64}$ ]]; then
   echo "[cfw] CFW_WINE_IMAGE must be a ghcr.io/pelagians/cage-wine digest" >&2
   exit 64
 fi
@@ -113,7 +113,11 @@ input_value() {
 }
 
 CFW_RUNTIME_ID="$(input_value runtimeId)"
-if [[ "${CFW_CANDIDATE_BUILD:-0}" == 1 ]]; then
+if [[ -n "${CFW_RUNNER_BINDING:-}" ]]; then
+  compat_contract="$work/candidate-contract.json"
+  python3 "$repo_root/compat/runner_identity.py" contract "$CFW_RUNNER_BINDING" \
+    "$CFW_SOURCE_REVISION" "$CFW_WINE_IMAGE" "$CFW_EXPECTED_WINE_VERSION" "$compat_contract"
+elif [[ "${CFW_CANDIDATE_BUILD:-0}" == 1 ]]; then
   # Vary only the selected Wine version. All producer proof requirements,
   # download locks and release-mode defaults remain owned by CFW.
   compat_contract="$work/candidate-contract.json"
@@ -139,7 +143,8 @@ import json
 import re
 import sys
 contract = json.load(open(sys.argv[1], encoding="utf-8"))
-if contract.get("schemaVersion") != "cfw.compatibility-contract/v3":
+schema = contract.get("schemaVersion")
+if schema not in ("cfw.compatibility-contract/v3", "cfw.compatibility-contract/v4"):
     raise SystemExit("invalid compatibility contract schema")
 candidates = contract["build"]["wineCandidates"]
 if not isinstance(candidates, list) or len(candidates) != 1:
@@ -153,6 +158,8 @@ if session_contract != "cage.selkies-wayland/v1":
 print(contract["schemaVersion"])
 print(value)
 print(session_contract)
+if schema.endswith("/v4"):
+    print(contract["build"]["expectedWineExecutableVersion"])
 PY2
 )
 CFW_CONTRACT_SCHEMA="${contract_identity[0]:?missing compatibility contract schema}"
@@ -163,9 +170,13 @@ if [[ "$CFW_WINE_SESSION_CONTRACT" != "$CFW_CONTRACT_SESSION_CONTRACT" ]]; then
     "$CFW_CONTRACT_SESSION_CONTRACT" "$CFW_WINE_SESSION_CONTRACT" >&2
   exit 64
 fi
-if [[ "$CFW_EXPECTED_WINE_VERSION" != "wine-$CFW_CONTRACT_WINE_VERSION" ]]; then
-  printf '[cfw] Wine selection does not match compatibility contract: expected=wine-%s selected=%s\n' \
-    "$CFW_CONTRACT_WINE_VERSION" "$CFW_EXPECTED_WINE_VERSION" >&2
+contract_wine_executable_version="wine-$CFW_CONTRACT_WINE_VERSION"
+if [[ "$CFW_CONTRACT_SCHEMA" == "cfw.compatibility-contract/v4" ]]; then
+  contract_wine_executable_version="${contract_identity[3]:?missing runner executable version}"
+fi
+if [[ "$CFW_EXPECTED_WINE_VERSION" != "$contract_wine_executable_version" ]]; then
+  printf '[cfw] Wine selection does not match compatibility contract: expected=%s selected=%s\n' \
+    "$contract_wine_executable_version" "$CFW_EXPECTED_WINE_VERSION" >&2
   exit 64
 fi
 CFW_EXPECTED_POWERSHELL_VERSION="$(input_value versions powershell)"

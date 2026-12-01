@@ -5,7 +5,9 @@ function Get-CfwProfileFragments {
         [Parameter(Mandatory = $true)][string] $FragmentSource
     )
     $contract = Get-Content -LiteralPath $ContractPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-    if ($contract.schemaVersion -cne 'cfw.compatibility-contract/v3') {
+    if ($contract.schemaVersion -cne 'cfw.compatibility-contract/v3' -and
+        ($contract.schemaVersion -cne 'cfw.compatibility-contract/v4' -or
+         $contract.build.runnerBindingSha256 -cnotmatch '^[a-f0-9]{64}$')) {
         throw 'Unexpected profile compatibility contract'
     }
     $declared = @($contract.contributes.'powershell.profile-fragments')
