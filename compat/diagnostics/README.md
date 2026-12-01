@@ -58,19 +58,22 @@ stdout/stderr. Unsuffixed Wine process codes alone are not proof. HostFxr traces
 module/exception traces, Windows console observations, and Wine logs are
 retained separately.
 
-## Initial Soda Experimental observation
+## Soda managed-startup reproducer
 
-On manifest `sha256:97ff0f5b55c043b3fd7f16edee5c304b1ec06ef0c6109d71395b13a6fdfc7cb2`,
-both native architectures and the independent .NET 10.0.11 application wrote
-their markers and exited 37. The pinned PowerShell 7.6.5 application loaded
+On the exact Soda 11.0-10 and Soda Experimental 11.0-39 manifests in
+`baselines.json`, both native architectures and the independent .NET 10.0.11
+application wrote their markers and exited 37. The pinned PowerShell 7.6.5 application loaded
 `hostfxr`, `hostpolicy`, and CoreCLR but produced neither script marker under the
 default direct Wine or Wineconsole launch. `pwsh -Version`, with a native
 Windows parent and redirected handles, returned `0x80131623`
 (`COR_E_FAILFAST`), reporting a `NullReferenceException` in
-`Microsoft.PowerShell.ConsoleHost.Start`. The Unix low byte was 35. This is
-consistent with the earlier Soda 11.0-10 host status, but the full Windows
-exception must be observed on that exact Soda image before treating them as the
-same case.
+`Microsoft.PowerShell.ConsoleHost.Start`. The Unix low byte was 35, matching
+the original Soda report. With Wineconsole, the independent Windows console
+probe reached `CONOUT$` but `GetConsoleScreenBufferInfo` returned
+`ERROR_INVALID_HANDLE` (6) on both Soda variants. Wine 11.0 and 11.23 could
+query the screen buffer under their default Wineconsole launch. Their
+redirected direct launch showed the same PowerShell exception, so the
+exception does not establish a Soda-wide CLR incompatibility.
 
 The failing session exported `DISPLAY=:1`, but `xset q` could not connect.
 Running the same PowerShell script and executable through direct `wine` under a
@@ -81,7 +84,9 @@ PowerShell payload or registry policy was changed. The exact-candidate producer
 now verifies that its display is reachable and supplies a private one when
 necessary. This preserves the Wineconsole launcher for all consumers; the
 finalizer, Synchro, Chocolatey package lifecycle and Cage adoption still have
-their own qualification gates.
+their own qualification gates. See the
+[hosted diagnostic evidence](https://github.com/noahgiroux/CFW/actions/runs/46580396758)
+for the four completed comparisons.
 
 ## Repository boundary
 

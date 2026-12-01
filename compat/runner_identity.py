@@ -129,10 +129,16 @@ def observe() -> dict:
 
 def validate_observation(target: dict, observed: dict) -> None:
     suffix = " (Staging)" if target["family"] == "wine-staging" else ""
-    require(observed["platform"] == target["platform"] and observed["loaderMode"] == target["loaderMode"]
-            and observed["wineVersion"] == f"wine-{target['wineVersion']}{suffix}"
-            and observed["wineserverVersion"] == f"Wine {target['wineVersion']}{suffix}",
-            "runner version, platform or loader observation does not match the target")
+    wine = f"wine-{target['wineVersion']}{suffix}"
+    server = f"Wine {target['wineVersion']}"
+    require(observed["platform"] == target["platform"] and observed["loaderMode"] == target["loaderMode"],
+            f"runner platform or loader observation does not match the target: "
+            f"{observed['platform']} {observed['loaderMode']}")
+    # Staging adds its suffix through the Wine loader; wineserver versions can
+    # omit it. The actual line and binary hashes are still bound to the image.
+    require(observed["wineVersion"] == wine and observed["wineserverVersion"] in (server, server + suffix),
+            f"runner executable versions do not match the target: "
+            f"{observed['wineVersion']!r}, {observed['wineserverVersion']!r}; expected {wine!r}")
     # Distinguish the two Bottles releases even if both report wine-11.0.
     if target["family"] in ("soda", "soda-experimental"):
         tag_suffix = "-experimental" if target["family"] == "soda-experimental" else ""

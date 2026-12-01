@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'compat/diagnostics/**'
+      - 'compat/build-runtime.sh'
+      - 'compat/qualify-cage-candidate.sh'
+      - 'compat/run-with-x11.sh'
       - 'compat/runner_identity.py'
       - 'compat/runtime-inputs.json'
       - '.github/workflows/runner-diagnostics.yml'
@@ -14,7 +17,7 @@ permissions:
 jobs:
   startup:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -29,8 +32,9 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends \
-            gcc-mingw-w64-{x86-64,i686} mono-devel msitools jq podman uidmap fuse-overlayfs
+            gcc-mingw-w64-{x86-64,i686} mono-devel msitools jq podman uidmap fuse-overlayfs slirp4netns
           bash compat/diagnostics/compile.sh "$RUNNER_TEMP/probes"
+          bash compat/compile-installer.sh "$RUNNER_TEMP/ChoCinstaller.exe"
       - name: Extract the locked PowerShell MSI without running it
         run: |
           set -euo pipefail
@@ -49,7 +53,29 @@ jobs:
           bash compat/diagnostics/stage-baseline.sh "$FAMILY" "$RUNNER_TEMP/carrier"
           bash compat/diagnostics/qualify.sh "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/probes" \
             "$(cat "$RUNNER_TEMP/powershell/payload-path")" "$RUNNER_TEMP/diagnostics"
-          jq . "$RUNNER_TEMP/diagnostics/fresh/observations.json"
+          jq -e '.["native-i686"].status == "PASS" and .["native-x86_64"].status == "PASS"
+            and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
+            "$RUNNER_TEMP/diagnostics/observations/observations.json"
+      - name: Build and verify an exact-runner CFW candidate
+        env:
+          CFW_TASK_TIMEOUT: 30m
+        run: |
+          set -euo pipefail
+          find "$RUNNER_TEMP/diagnostics/prefix" "$RUNNER_TEMP/diagnostics/observations/pwsh" -depth -delete
+          CFW_CANDIDATE_INSTALLER="$RUNNER_TEMP/ChoCinstaller.exe" \
+            timeout --kill-after=30s "$CFW_TASK_TIMEOUT" \
+            bash compat/qualify-cage-candidate.sh --target "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/foundation"
+          (cd "$RUNNER_TEMP/foundation" && sha256sum --check cfw-runtime-prefix.tar.gz.sha256)
+          jq -e '(.schemaVersion == "cfw.prepared-runtime-manifest/v2") and
+            .status == "passed" and .runnerBinding.target.family == env.FAMILY' \
+            "$RUNNER_TEMP/foundation/cfw-runtime-manifest.json"
+      - name: Prove native .NET Framework in the prepared prefix
+        run: |
+          set -euo pipefail
+          bash compat/diagnostics/qualify.sh "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/probes" \
+            "$(cat "$RUNNER_TEMP/powershell/payload-path")" "$RUNNER_TEMP/prepared-diagnostics" "$RUNNER_TEMP/foundation"
+          jq -e '.framework.status == "PASS" and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
+            "$RUNNER_TEMP/prepared-diagnostics/observations/observations.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -60,12 +86,11 @@ jobs:
             ${{ runner.temp }}/probes/SHA256SUMS
             ${{ runner.temp }}/diagnostics/runner-binding.json
             ${{ runner.temp }}/diagnostics/container.log
-            ${{ runner.temp }}/diagnostics/fresh/*.json
-            ${{ runner.temp }}/diagnostics/fresh/*.log
-            ${{ runner.temp }}/diagnostics/fresh/*.txt
-            ${{ runner.temp }}/diagnostics/fresh/*.entry
-            ${{ runner.temp }}/diagnostics/fresh/*.sha256
-            ${{ runner.temp }}/diagnostics/fresh/*.tsv
-            ${{ runner.temp }}/diagnostics/fresh/*.stdout
-            ${{ runner.temp }}/diagnostics/fresh/*.stderr
-            ${{ runner.temp }}/diagnostics/fresh/*.settle
+            ${{ runner.temp }}/diagnostics/observations/*.*
+            ${{ runner.temp }}/prepared-diagnostics/container.log
+            ${{ runner.temp }}/prepared-diagnostics/observations/*.*
+            ${{ runner.temp }}/foundation/candidate-task-exit
+            ${{ runner.temp }}/foundation/container.log
+            ${{ runner.temp }}/foundation/logs/*.log
+            ${{ runner.temp }}/foundation/runtime.json
+            ${{ runner.temp }}/foundation/cfw-runtime-manifest.json

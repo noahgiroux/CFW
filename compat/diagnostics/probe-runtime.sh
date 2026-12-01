@@ -130,6 +130,7 @@ python3 - "$expected_version" <<'PY'
 import csv
 import json
 from pathlib import Path
+import re
 import sys
 
 expected_version = sys.argv[1]
@@ -146,8 +147,10 @@ for label, bits in (("native-x86_64", 64), ("native-i686", 32)):
     checks[label] = commands[label] == (37, 0) and contents(label + ".txt").startswith(f"native-main bits={bits} ")
 if "framework" in commands:
     framework = contents("framework.txt")
+    release = re.search(r"^frameworkRelease=([0-9]+)$", framework, re.MULTILINE)
     checks["framework"] = (commands["framework"] == (37, 0) and framework.startswith("managed-main\n")
-                           and "clr=C:\\windows\\Microsoft.NET\\".lower() in framework.lower())
+                           and "clr=C:\\windows\\Microsoft.NET\\".lower() in framework.lower()
+                           and release is not None and int(release[1]) >= 528040)
 modern = contents("modern.txt")
 checks["modern"] = (commands["modern"] == (37, 0) and modern.startswith("managed-main\n")
                     and "hostfxrReturn=0x00000025" in contents("modern-host.txt")

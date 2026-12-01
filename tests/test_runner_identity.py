@@ -42,6 +42,17 @@ class RunnerIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "loader observation"):
             runner.validate_observation(target, {**observed, "loaderMode": "new-wow64"})
 
+    def test_staging_version_is_exact_even_when_the_server_does_not_add_the_suffix(self):
+        target = {**soda_target(), "family": "wine-staging", "version": "11.10", "wineVersion": "11.10",
+                  "profile": "winehq-staging", "candidateId": None, "sourceRevision": None,
+                  "image": "ghcr.io/pelagians/cage-wine-staging@sha256:" + "c" * 64}
+        observed = {"platform": "linux/amd64", "loaderMode": "split-unix",
+                    "wineVersion": "wine-11.10 (Staging)", "wineserverVersion": "Wine 11.10"}
+        runner.validate_target(target)
+        runner.validate_observation(target, observed)
+        with self.assertRaisesRegex(ValueError, "executable versions"):
+            runner.validate_observation(target, {**observed, "wineVersion": "wine-11.10"})
+
     def test_candidate_must_bind_platform_config_and_upstream_revision(self):
         target = soda_target()
         image = {

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
 
 internal static class ManagedProbe
 {
@@ -29,8 +30,15 @@ internal static class ManagedProbe
             output.WriteLine("bits=" + 8 * IntPtr.Size);
             output.WriteLine("runtimeVersion=" + Environment.Version);
             output.WriteLine("mscorlib=" + typeof(object).Assembly.FullName);
-            output.WriteLine("clr=" + ModulePath("clr.dll"));
+            string framework = ModulePath("clr.dll");
+            output.WriteLine("clr=" + framework);
             output.WriteLine("coreclr=" + ModulePath("coreclr.dll"));
+            if (framework != "not-loaded")
+            {
+                object release = Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release", null);
+                output.WriteLine("frameworkRelease=" + release);
+            }
         }
         return 37;
     }
