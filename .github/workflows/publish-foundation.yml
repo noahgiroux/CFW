@@ -1,0 +1,113 @@
+name: Publish a consumer-qualified CFW foundation
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: SHA-256 of the detached manifest with a reviewed qualification record
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cfw-foundation-publication-${{ inputs.manifest }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'noahgiroux/CFW' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check approval for the selected prefix
+        env:
+          IDENTITY: ${{ inputs.manifest }}
+        run: |
+          jq -e --arg digest "$IDENTITY" \
+            'any(.[]; .manifestSha256 == $digest and (.redistribution | type == "object"))' \
+            compat/foundation_releases.json >/dev/null
+      - name: Verify producer release immutability is enabled
+        env:
+          GH_TOKEN: ${{ secrets.CFW_RELEASE_SETTINGS_READ }}
+        run: gh api repos/noahgiroux/CFW/immutable-releases --jq '.enabled' | grep -Fx true
+      - name: Download the authorized Cage evidence
+        env:
+          GH_TOKEN: ${{ secrets.CAGE_QUALIFICATION_ACTIONS_READ }}
+          IDENTITY: ${{ inputs.manifest }}
+        run: python3 compat/foundation_release.py download "$IDENTITY" "$RUNNER_TEMP/downloads"
+      - name: Verify archived proof and anonymous runner availability
+        env:
+          IDENTITY: ${{ inputs.manifest }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y skopeo
+          assets="$RUNNER_TEMP/release-assets"
+          python3 compat/foundation_release.py prepare-release "$IDENTITY" "$RUNNER_TEMP/downloads" "$assets"
+          target=$(jq -er '.profile.runnerTarget' "$assets/cfw-foundation.json")
+          image=$(jq -er '.image' <<< "$target")
+          config=$(jq -er '.configId' <<< "$target")
+          skopeo inspect --no-creds --raw "docker://$image" > "$RUNNER_TEMP/runner-manifest.json"
+          printf '%s  %s\n' "${image##*@sha256:}" "$RUNNER_TEMP/runner-manifest.json" | sha256sum -c
+          jq -e --arg config "$config" '.config.digest == $config and (.layers | length > 0)' \
+            "$RUNNER_TEMP/runner-manifest.json" >/dev/null
+          skopeo inspect --no-creds --config "docker://$image" | jq -e \
+            --arg candidate "$(jq -r '.candidateId // ""' <<< "$target")" \
+            --arg revision "$(jq -r '.sourceRevision // ""' <<< "$target")" \
+            --arg session "$(jq -er '.sessionContract' <<< "$target")" \
+            '.os == "linux" and .architecture == "amd64" and
+             .config.Labels["org.pelagian.cage.session-contract"] == $session and
+             ($candidate == "" or (.config.Labels["io.cage.runtime.candidate"] == $candidate and
+                                    .config.Labels["org.opencontainers.image.revision"] == $revision))' >/dev/null
+          (cd "$assets"; sha256sum -- * > "$RUNNER_TEMP/transport.sha256")
+          mv "$RUNNER_TEMP/transport.sha256" "$assets/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-foundation-release
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    if: github.repository == 'noahgiroux/CFW' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-foundation-release
+          path: ${{ runner.temp }}/release-assets
+      - name: Create the immutable producer release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: noahgiroux/CFW
+        working-directory: ${{ runner.temp }}/release-assets
+        run: |
+          set -euo pipefail
+          # Assets are data only; nothing extracted from the prefix is executed.
+          sha256sum --check --strict transport.sha256
+          entry=cfw-foundation.json
+          tag=$(jq -er '.publication.releaseTag' "$entry")
+          revision=$(jq -er '.producerRevision' "$entry")
+          digest=$(sha256sum cfw-runtime-manifest.json | cut -d' ' -f1)
+          [[ "$tag" == "cfw-foundation-v1-$digest" && "$revision" =~ ^[0-9a-f]{40}$ ]]
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; it will not be modified" >&2
+            exit 1
+          fi
+          gh release create "$tag" --target "$revision" --title "$tag" \
+            --notes-file "$entry" --latest=false --draft \
+            cfw-runtime-prefix.tar.gz cfw-runtime-prefix.tar.gz.sha256 cfw-runtime-manifest.json runtime.json \
+            "$entry" qualification.json observations.json cfw-run.json chocolatey-package-evidence.json receipt.json data.bin
+          gh release edit "$tag" --draft=false
+          gh api "repos/noahgiroux/CFW/releases/tags/$tag" --jq '.immutable' | grep -Fx true

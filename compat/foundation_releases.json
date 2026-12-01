@@ -1,0 +1,38 @@
+{
+  "wine-development": {
+    "run": 46625643730,
+    "checkout": "81b4ecca9b1f3f886d547c51bcfc39b0311bbc8b",
+    "job": "qualify-upstream (wine-development)",
+    "foundationArtifact": 15480043573,
+    "reportArtifact": 15481443281,
+    "manifestSha256": "85b514030330eb2942ef9bf21669277ab7b0e0dad09b171d1199ce3e98b88de1",
+    "redistribution": null
+  },
+  "soda": {
+    "run": 46625643730,
+    "checkout": "81b4ecca9b1f3f886d547c51bcfc39b0311bbc8b",
+    "job": "qualify-upstream (soda)",
+    "foundationArtifact": 15479983214,
+    "reportArtifact": 15480153161,
+    "manifestSha256": "30f58682747bf48285772592daf907b638f63e7654a35f266bfd72485e4a0dd2",
+    "redistribution": null
+  },
+  "soda-experimental": {
+    "run": 46625643730,
+    "checkout": "81b4ecca9b1f3f886d547c51bcfc39b0311bbc8b",
+    "job": "qualify-upstream (soda-experimental)",
+    "foundationArtifact": 15480013289,
+    "reportArtifact": 15479678710,
+    "manifestSha256": "ccba82d4d18ea2c0c12ca0adb188f9508941e52b7238c48114fbeff92df55a7d",
+    "redistribution": null
+  },
+  "wine-staging": {
+    "run": 46638598856,
+    "checkout": "70e14962c085e1c3a71608bc7e6b4d00a7b7cb7f",
+    "job": "qualify-cfw-staging",
+    "foundationArtifact": 15487181870,
+    "reportArtifact": 15487131992,
+    "manifestSha256": "7b8bb4f5e76ef69505865a1652c4b544551585e0af5a5e611d16127d430e9954",
+    "redistribution": null
+  }
+}
