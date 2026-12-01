@@ -190,6 +190,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("observe")
+    commands.add_parser("interface")
     bind_command = commands.add_parser("bind")
     bind_command.add_argument("target", type=Path)
     verify = commands.add_parser("verify")
@@ -203,7 +204,9 @@ def main() -> None:
     contract.add_argument("output", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    if args.command == "observe":
+    if args.command == "interface":
+        print(CONTRACT_SCHEMA)
+    elif args.command == "observe":
         print(json.dumps(observe(), sort_keys=True))
     elif args.command == "bind":
         print(json.dumps(bind(read_json(args.target), root), indent=2, sort_keys=True))
