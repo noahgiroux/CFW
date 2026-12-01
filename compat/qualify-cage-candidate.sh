@@ -25,7 +25,7 @@ trap 'podman rm --force --ignore "$name" >/dev/null 2>&1 || true' EXIT
 script='set -Eeuo pipefail
 unset LD_PRELOAD
 export WINEPREFIX=/out/prefix CFW_BUILD_CACHE=/out/cache
-if /bin/bash /src/compat/build-runtime.sh /out; then rc=0; else rc=$?; fi
+if /bin/bash /src/compat/run-with-x11.sh /bin/bash /src/compat/build-runtime.sh /out; then rc=0; else rc=$?; fi
 printf "%s\n" "$rc" > /out/candidate-task-exit
 exit "$rc"'
 encoded="$(printf '%s\n' "$script" | base64 -w0)"
