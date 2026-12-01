@@ -698,9 +698,11 @@ set +e
 python3 "$repo_root/compat/set-chocolatey-policy.py" verify-status \
   "$logs/choco-feature-status.log"
 feature_status_rc="$?"
-timeout --kill-after=15s 300s "${choco_query_launcher[@]}" --version >"$logs/choco-version.log" 2>&1
+# Keep Wine's launcher diagnostics out of the strict one-line version proof.
+timeout --kill-after=15s 300s "${choco_query_launcher[@]}" --version \
+  >"$logs/choco-version.log" 2>"$logs/choco-version-stderr.log"
 choco_rc="$?"
-timeout --kill-after=10s 120s wineserver -w >>"$logs/choco-version.log" 2>&1
+timeout --kill-after=10s 120s wineserver -w >"$logs/choco-version-settle.log" 2>&1
 choco_settle_rc="$?"
 set -e
 trap on_error ERR
@@ -720,8 +722,9 @@ if [[ "$feature_status_command_rc" -ne 0 || "$feature_status_settle_rc" -ne 0 ||
       "$feature_status_rc" -ne 0 || "$choco_rc" -ne 0 || "$choco_settle_rc" -ne 0 || \
       "$choco_version_rc" -ne 0 ]]; then
   printf '[cfw] Chocolatey probe return codes: feature=%s featureSettle=%s featureStatus=%s version=%s versionSettle=%s versionProof=%s\n' \
-    "$feature_status_command_rc" "$feature_status_settle_rc" "$feature_status_rc" \
-    "$choco_rc" "$choco_settle_rc" "$choco_version_rc" >&2
+     "$feature_status_command_rc" "$feature_status_settle_rc" "$feature_status_rc" \
+     "$choco_rc" "$choco_settle_rc" "$choco_version_rc" >&2
+  tail -80 "$logs/choco-version-stderr.log" "$logs/choco-version-settle.log" >&2 || true
   WINEDEBUG=-all timeout --kill-after=15s 90s \
     wine "$choco_win" --version >"$logs/choco-version-direct.log" 2>&1
   choco_direct_rc="$?"

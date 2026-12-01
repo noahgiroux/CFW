@@ -351,6 +351,8 @@ class LayerContractTests(unittest.TestCase):
         self.assertIn('normalize_log "$logs/prepared-finalizer.log"', source)
         self.assertIn('normalize_log "$logs/choco-feature-status.log"', source)
         self.assertIn('normalize_log "$logs/choco-version.log"', source)
+        self.assertIn('>"$logs/choco-version.log" 2>"$logs/choco-version-stderr.log"', source)
+        self.assertIn('wineserver -w >"$logs/choco-version-settle.log"', source)
         self.assertLess(
             source.index('normalize_log "$logs/choco-feature-status.log"'),
             source.index('python3 "$repo_root/compat/set-chocolatey-policy.py" verify-status'),
