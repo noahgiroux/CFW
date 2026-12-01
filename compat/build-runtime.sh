@@ -684,6 +684,19 @@ smoke_uninstall_marker="$probe_dir/chocolatey-uninstall.txt"
 rm -f "$synchro64_marker" "$synchro32_marker" "$smoke_install_marker" "$smoke_uninstall_marker"
 synchro64_marker_win="$(winepath_to_windows synchro-x64-marker "$synchro64_marker")"
 synchro32_marker_win="$(winepath_to_windows synchro-x86-marker "$synchro32_marker")"
+# The wrapper accepts a single Windows script path without rejoining a
+# command expression. Prove profile loading and nonzero exit propagation in
+# both architectures with the same checked-in entrypoint.
+for arch in x64 x86; do
+  cat >"$probe_dir/synchro-$arch.ps1" <<PS1
+\$ErrorActionPreference = 'Stop'
+if (\$env:CFW_PROFILE_COMPOSITION -ne 'cfw-runtime-v1') { throw 'CFW profile composition failed' }
+[IO.File]::WriteAllText((Join-Path \$PSScriptRoot 'synchro-$arch.txt'), 'synchro-$arch-profile-composed')
+exit 37
+PS1
+done
+synchro64_script="${synchro64_marker_win%.txt}.ps1"
+synchro32_script="${synchro32_marker_win%.txt}.ps1"
 smoke_feed="$work/smoke-feed"
 build_smoke_package "$smoke_feed"
 smoke_feed_win="$(winepath_to_windows smoke-feed "$smoke_feed")"
@@ -774,11 +787,13 @@ if [[ "$feature_status_command_rc" -ne 0 || "$feature_status_settle_rc" -ne 0 ||
   printf '[cfw] Chocolatey diagnostic return codes: process=%s settle=%s\n' \
     "$choco_diagnostic_rc" "$choco_diagnostic_settle_rc" >&2
 fi
-timeout --kill-after=15s 300s wineconsole "$wrapper64" -NoLogo -NonInteractive -Command "if (\$env:CFW_PROFILE_COMPOSITION -ne 'cfw-runtime-v1') { throw 'CFW profile composition failed' }; [IO.File]::WriteAllText('$synchro64_marker_win', 'synchro-x64-profile-composed')" >"$logs/synchro-x64.log" 2>&1
+timeout --kill-after=15s 300s wineconsole "$wrapper64" -NoLogo -NonInteractive \
+  -File "$synchro64_script" >"$logs/synchro-x64.log" 2>&1
 synchro64_rc="$?"
 timeout --kill-after=10s 120s wineserver -w >>"$logs/synchro-x64.log" 2>&1
 synchro64_settle_rc="$?"
-timeout --kill-after=15s 300s wineconsole "$wrapper32" -NoLogo -NonInteractive -Command "if (\$env:CFW_PROFILE_COMPOSITION -ne 'cfw-runtime-v1') { throw 'CFW profile composition failed' }; [IO.File]::WriteAllText('$synchro32_marker_win', 'synchro-x86-profile-composed')" >"$logs/synchro-x86.log" 2>&1
+timeout --kill-after=15s 300s wineconsole "$wrapper32" -NoLogo -NonInteractive \
+  -File "$synchro32_script" >"$logs/synchro-x86.log" 2>&1
 synchro32_rc="$?"
 timeout --kill-after=10s 120s wineserver -w >>"$logs/synchro-x86.log" 2>&1
 synchro32_settle_rc="$?"

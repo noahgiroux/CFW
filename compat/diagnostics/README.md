@@ -97,6 +97,13 @@ query returned `2.7.4` on stdout, the banner on stderr and a separate successful
 wineserver settlement. CFW now records all three separately and still
 requires exactly one version line.
 
+The Synchro PE32 and AMD64 probes exercise a script file rather than an
+inline command. On Soda Experimental, direct `wineconsole` execution of the
+locked wrappers on private X11 passed the CFW profile receipt and propagated
+exit 37 for both architectures. Local package operations exclude proxy
+variables: native .NET can expose both `NO_PROXY` and `no_proxy` from the host,
+and Chocolatey's case-insensitive environment dictionary rejects the pair.
+
 | Runner | Native AMD64 / PE32 | Independent modern .NET | PowerShell with verified X11 | Foundation and Cage |
 |---|---|---|---|---|
 | Wine 11.0 | PASS | PASS | PASS | Existing qualified foundation |

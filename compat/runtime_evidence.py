@@ -134,8 +134,10 @@ def write_evidence(path: Path, logs_path: Path, probe_dir: Path, return_codes: d
             succeeded("chocolateyVersionCommand", "chocolateyVersionSettle", "chocolateyVersion")
             and os.environ["CFW_OBSERVED_CHOCOLATEY_VERSION"] == os.environ["CFW_EXPECTED_CHOCOLATEY_VERSION"]
         ),
-        "synchroX64": succeeded("synchroX64", "synchroX64Settle") and "synchro-x64.txt" in marker_hashes,
-        "synchroX86": succeeded("synchroX86", "synchroX86Settle") and "synchro-x86.txt" in marker_hashes,
+        "synchroX64": (return_codes["synchroX64"] == 37 and succeeded("synchroX64Settle")
+                       and read_marker("synchro-x64.txt") == b"synchro-x64-profile-composed"),
+        "synchroX86": (return_codes["synchroX86"] == 37 and succeeded("synchroX86Settle")
+                       and read_marker("synchro-x86.txt") == b"synchro-x86-profile-composed"),
         "chocolateyLifecycle": (
             succeeded("smokeInstall", "smokeInstallSettle", "smokeUninstall", "smokeUninstallSettle")
             and "chocolatey-install.txt" in marker_hashes and "chocolatey-uninstall.txt" in marker_hashes
