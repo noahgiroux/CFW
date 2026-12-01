@@ -320,18 +320,15 @@ jobs:
             dist/wine-${{ matrix.wine }}/cfw-public-failure-evidence.txt
             dist/wine-${{ matrix.wine }}/cfw-runtime-evidence-wine-${{ matrix.wine }}.json
             dist/wine-${{ matrix.wine }}/cfw-runtime-manifest-wine-${{ matrix.wine }}.json
-            dist/wine-${{ matrix.wine }}/cfw-installer-under-test-wine-${{ matrix.wine }}.exe
-            dist/wine-${{ matrix.wine }}/cfw-runtime-prefix-wine-${{ matrix.wine }}.tar.gz
             dist/wine-${{ matrix.wine }}/cfw-runtime-prefix-wine-${{ matrix.wine }}.tar.gz.sha256
             dist/wine-${{ matrix.wine }}/current-run-logs
 
   publish:
     name: publish prepared runtimes
-    if: startsWith(github.ref, 'refs/tags/cfw-runtime-v')
+    # Installed Windows payloads have not cleared redistribution review.
+    if: ${{ false }}
     needs: runtime
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:

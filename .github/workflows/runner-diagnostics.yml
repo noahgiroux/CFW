@@ -81,7 +81,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/foundation/cfw-runtime-prefix.tar.gz
             ${{ runner.temp }}/foundation/cfw-runtime-prefix.tar.gz.sha256
             ${{ runner.temp }}/foundation/cfw-runtime-manifest.json
             ${{ runner.temp }}/foundation/runtime.json
