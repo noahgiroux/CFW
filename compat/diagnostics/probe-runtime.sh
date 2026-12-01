@@ -6,6 +6,7 @@ payload="$(realpath "${2:?extracted, lock-verified PowerShell payload required}"
 output="$(realpath -m "${3:?new evidence directory required}")"
 mode="${4:-fresh}"
 expected_version="${5:?expected pinned PowerShell version required}"
+x11="$(realpath "$(dirname "${BASH_SOURCE[0]}")/../run-with-x11.sh")"
 export WINEPREFIX="${WINEPREFIX:?a disposable prefix path is required}"
 export WINEARCH=win64 WINEDEBUG=-all
 
@@ -31,8 +32,12 @@ timeout 5 xset q >"$output/x11.stdout" 2>"$output/x11.stderr" || true
 case "$mode" in
   fresh)
     [[ ! -e "$WINEPREFIX" ]]
-    WINEDLLOVERRIDES='mscoree,mshtml=' timeout 120 wine wineboot --init >"$output/wineboot.log" 2>&1
-    timeout 90 wineserver -w >>"$output/wineboot.log" 2>&1
+    boot=0
+    WINEDLLOVERRIDES='mscoree,mshtml=' timeout --kill-after=10s 240s bash "$x11" bash -ec \
+      'timeout --kill-after=10s 120s wine wineboot --init
+       timeout --kill-after=10s 90s wineserver -w' >"$output/wineboot.log" 2>&1 || boot=$?
+    printf '%s\n' "$boot" >"$output/wineboot.exit"
+    [[ "$boot" == 0 && -d "$WINEPREFIX/drive_c" && -f "$WINEPREFIX/system.reg" ]]
     ;;
   existing)
     [[ -d "$WINEPREFIX/drive_c" && -f "$WINEPREFIX/system.reg" ]]
@@ -117,7 +122,7 @@ run_probe pwsh-child-version wine "$native" child "$probe_output\\pwsh-child-ver
 run_probe pwsh-child-new-console wine "$native" new-console "$probe_output\\pwsh-child-new-console.child.txt" \
   "$probe_output\\pwsh-child-new-console.child.log" "$pwsh_win" -NoLogo -NoProfile -NonInteractive \
   -File "$probe_output\\probe.ps1" "$probe_output\\pwsh-child-new-console.txt" "$expected_version"
-run_probe pwsh-x11 bash "$(dirname "${BASH_SOURCE[0]}")/../run-with-x11.sh" wineconsole "$pwsh_win" \
+run_probe pwsh-x11 bash "$x11" wineconsole "$pwsh_win" \
   -NoLogo -NoProfile -NonInteractive -File "$probe_output\\probe.ps1" "$probe_output\\pwsh-x11.txt" "$expected_version"
 for launcher in wine wineconsole; do
   lane="pwsh-terminal-$launcher"

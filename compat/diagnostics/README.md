@@ -103,7 +103,7 @@ requires exactly one version line.
 | Wine Development 11.23 | PASS | PASS | PASS | Existing candidate qualification |
 | Soda 11.0-10 | PASS | PASS | PASS | Full qualification pending |
 | Soda Experimental 11.0-39 | PASS | PASS | PASS | Full qualification pending |
-| Wine Staging 11.10 | NOT TESTED | NOT TESTED | NOT TESTED | First run blocked at identity validation; revised check pending |
+| Wine Staging 11.10 | NOT TESTED | NOT TESTED | NOT TESTED | Exact identity verified; initial Wineboot blocked |
 
 ## Repository boundary
 
