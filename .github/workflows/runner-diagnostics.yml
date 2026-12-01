@@ -75,6 +75,20 @@ jobs:
           jq -e '.framework.status == "PASS" and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
             "$RUNNER_TEMP/prepared-diagnostics/observations/observations.json"
       - uses: actions/upload-artifact@v4
+        with:
+          name: cfw-runner-foundation-${{ matrix.family }}
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/foundation/cfw-runtime-prefix.tar.gz
+            ${{ runner.temp }}/foundation/cfw-runtime-prefix.tar.gz.sha256
+            ${{ runner.temp }}/foundation/cfw-runtime-manifest.json
+            ${{ runner.temp }}/foundation/runtime.json
+            ${{ runner.temp }}/foundation/cache/candidate-contract.json
+            ${{ runner.temp }}/foundation/runner-binding.json
+            ${{ runner.temp }}/prepared-diagnostics/observations/observations.json
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: cfw-runner-diagnostics-${{ matrix.family }}

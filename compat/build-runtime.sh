@@ -608,6 +608,10 @@ cp -f "$synchro_cache/powershell64.exe" "$wrapper64"
 cp -f "$synchro_cache/powershell32.exe" "$wrapper32"
 test -s "$wrapper64" && test -s "$wrapper32"
 
+# All remaining package proofs use a local feed. Do not pass host proxy keys
+# into the Windows environment, where upper/lowercase aliases collide.
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy
+
 # Chocolatey keeps its in-process PowerShell host disabled, but several types
 # in choco.exe still reference the legacy System.Management.Automation
 # assembly. CLR type discovery resolves those references before Chocolatey can
