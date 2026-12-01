@@ -88,6 +88,23 @@ their own qualification gates. See the
 [hosted diagnostic evidence](https://github.com/noahgiroux/CFW/actions/runs/46580396758)
 for the four completed comparisons.
 
+After installation on Soda Experimental, the corrected Wineconsole path also
+passed the PowerShell and prepared-finalizer receipts. A separate native CLR
+probe reached its entrypoint and loaded the x64 .NET Framework `clr.dll`.
+Chocolatey 2.7.4 exited normally, but its strict version check initially
+mixed the wineserver startup banner with the version line. A controlled
+query returned `2.7.4` on stdout, the banner on stderr and a separate successful
+wineserver settlement. CFW now records all three separately and still
+requires exactly one version line.
+
+| Runner | Native AMD64 / PE32 | Independent modern .NET | PowerShell with verified X11 | Foundation and Cage |
+|---|---|---|---|---|
+| Wine 11.0 | PASS | PASS | PASS | Existing qualified foundation |
+| Wine Development 11.23 | PASS | PASS | PASS | Existing candidate qualification |
+| Soda 11.0-10 | PASS | PASS | PASS | Full qualification pending |
+| Soda Experimental 11.0-39 | PASS | PASS | PASS | Full qualification pending |
+| Wine Staging 11.10 | NOT TESTED | NOT TESTED | NOT TESTED | First run blocked at identity validation; revised check pending |
+
 ## Repository boundary
 
 CFW owns the input lock, prefix construction, managed/runtime probes and

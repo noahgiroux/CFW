@@ -2,12 +2,10 @@ name: CFW runner startup diagnostics
 on:
   pull_request:
     paths:
-      - 'compat/diagnostics/**'
-      - 'compat/build-runtime.sh'
-      - 'compat/qualify-cage-candidate.sh'
-      - 'compat/run-with-x11.sh'
-      - 'compat/runner_identity.py'
-      - 'compat/runtime-inputs.json'
+      - 'compat/**'
+      - 'installer.c'
+      - 'choc_install.ps1'
+      - 'winetricks.ps1'
       - '.github/workflows/runner-diagnostics.yml'
   workflow_dispatch:
 
