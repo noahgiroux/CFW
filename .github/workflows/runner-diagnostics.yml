@@ -1,0 +1,71 @@
+name: CFW runner startup diagnostics
+on:
+  pull_request:
+    paths:
+      - 'compat/diagnostics/**'
+      - 'compat/runner_identity.py'
+      - 'compat/runtime-inputs.json'
+      - '.github/workflows/runner-diagnostics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [wine, wine-development, soda, soda-experimental, wine-staging]
+    env:
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install independent probe toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-{x86-64,i686} mono-devel msitools jq podman uidmap fuse-overlayfs
+          bash compat/diagnostics/compile.sh "$RUNNER_TEMP/probes"
+      - name: Extract the locked PowerShell MSI without running it
+        run: |
+          set -euo pipefail
+          msi="$RUNNER_TEMP/pwsh.msi"
+          url="$(python3 compat/runtime_inputs.py get downloads powershell url)"
+          hash="$(python3 compat/runtime_inputs.py get downloads powershell sha256)"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors --max-time 180 -o "$msi" "$url"
+          printf '%s  %s\n' "$hash" "$msi" | sha256sum --check
+          mkdir "$RUNNER_TEMP/powershell"
+          msiextract -C "$RUNNER_TEMP/powershell" "$msi" >"$RUNNER_TEMP/powershell/files.txt"
+          find "$RUNNER_TEMP/powershell" -name pwsh.exe -printf '%h\n' >"$RUNNER_TEMP/powershell/payload-path"
+          test "$(wc -l <"$RUNNER_TEMP/powershell/payload-path")" = 1
+      - name: Run native, managed and PowerShell probes on the exact candidate
+        run: |
+          set -euo pipefail
+          bash compat/diagnostics/stage-baseline.sh "$FAMILY" "$RUNNER_TEMP/carrier"
+          bash compat/diagnostics/qualify.sh "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/probes" \
+            "$(cat "$RUNNER_TEMP/powershell/payload-path")" "$RUNNER_TEMP/diagnostics"
+          jq . "$RUNNER_TEMP/diagnostics/fresh/observations.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cfw-runner-diagnostics-${{ matrix.family }}
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/carrier/target.json
+            ${{ runner.temp }}/probes/SHA256SUMS
+            ${{ runner.temp }}/diagnostics/runner-binding.json
+            ${{ runner.temp }}/diagnostics/container.log
+            ${{ runner.temp }}/diagnostics/fresh/*.json
+            ${{ runner.temp }}/diagnostics/fresh/*.log
+            ${{ runner.temp }}/diagnostics/fresh/*.txt
+            ${{ runner.temp }}/diagnostics/fresh/*.entry
+            ${{ runner.temp }}/diagnostics/fresh/*.sha256
+            ${{ runner.temp }}/diagnostics/fresh/*.tsv
+            ${{ runner.temp }}/diagnostics/fresh/*.stdout
+            ${{ runner.temp }}/diagnostics/fresh/*.stderr
+            ${{ runner.temp }}/diagnostics/fresh/*.settle

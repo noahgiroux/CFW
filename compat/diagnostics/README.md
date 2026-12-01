@@ -1,0 +1,86 @@
+# CFW runner startup diagnostics
+
+This matrix tests the boundary from native PE execution through .NET and
+PowerShell. It is not a prepared-foundation release workflow. In particular, a
+fresh-prefix result does not qualify native .NET Framework, Synchro, Chocolatey,
+framework/package provisioning, or Cage adoption.
+
+## Reproduce
+
+The host needs rootless Podman, `jq`, the Linux MinGW compilers for AMD64 and
+i686, Mono's compiler and .NET Framework reference assemblies, and `msiextract`.
+Use a disposable rootless store; the diagnostic container disables network
+access, starts with a fresh prefix, and uses the selected image's normal Shell
+entrypoint.
+
+```bash
+bash compat/diagnostics/compile.sh "$scratch/probes"
+bash compat/diagnostics/stage-baseline.sh soda-experimental "$scratch/carrier"
+url=$(python3 compat/runtime_inputs.py get downloads powershell url)
+hash=$(python3 compat/runtime_inputs.py get downloads powershell sha256)
+curl --fail --location --retry 3 --output "$scratch/pwsh.msi" "$url"
+printf '%s  %s\n' "$hash" "$scratch/pwsh.msi" | sha256sum --check
+mkdir "$scratch/extracted"
+msiextract -C "$scratch/extracted" "$scratch/pwsh.msi"
+bash compat/diagnostics/qualify.sh "$scratch/carrier/target.json" \
+  "$scratch/probes" "$scratch/extracted/PowerShell/7" "$scratch/run"
+```
+
+An external build system can pass its own `cfw.runner-target/v1` file to
+`qualify.sh`. The baseline matrix deliberately fixes five regression controls;
+it is not needed to invoke a newer exact candidate. The target binds runner
+family and release, underlying Wine version, OCI manifest and config, source
+revision and candidate label where offered by Cage, platform, Windows
+architectures, prefix and loader, and session contract. CFW adds its commit and
+dependency-lock hash and independently re-observes Wine launcher, wineserver
+and loader-module hashes inside the task. The presence of loader modules does
+not substitute for executing both Windows architectures.
+
+The staged PowerShell MSI is the same input that CFW installs, extracted without
+applying installer state or CFW policy. The independent managed PE invokes the
+payload's hostfxr in the modern .NET case. `probe-runtime.sh` also accepts an
+`existing` mode for a disposable, locally provisioned prefix; this adds a
+native .NET Framework probe and proves it loaded `clr.dll`. Never reuse a prefix
+on another runner.
+
+`fresh/observations.json` records command/settlement statuses and independent
+receipts. The native Windows parent logs the full 32-bit child exit status and
+can redirect child output to an inheritable file, independently of Unix
+stdout/stderr. Unsuffixed Wine process codes alone are not proof. HostFxr traces,
+module/exception traces, Windows console observations, and Wine logs are
+retained separately.
+
+## Initial Soda Experimental observation
+
+On manifest `sha256:97ff0f5b55c043b3fd7f16edee5c304b1ec06ef0c6109d71395b13a6fdfc7cb2`,
+both native architectures and the independent .NET 10.0.11 application wrote
+their markers and exited 37. The pinned PowerShell 7.6.5 application loaded
+`hostfxr`, `hostpolicy`, and CoreCLR but produced neither script marker under the
+default direct Wine or Wineconsole launch. `pwsh -Version`, with a native
+Windows parent and redirected handles, returned `0x80131623`
+(`COR_E_FAILFAST`), reporting a `NullReferenceException` in
+`Microsoft.PowerShell.ConsoleHost.Start`. The Unix low byte was 35. This is
+consistent with the earlier Soda 11.0-10 host status, but the full Windows
+exception must be observed on that exact Soda image before treating them as the
+same case.
+
+The failing session exported `DISPLAY=:1`, but `xset q` could not connect.
+Running the same PowerShell script and executable through direct `wine` under a
+pseudo-terminal in that disposable prefix produced both expected receipts and
+propagated exit 37. Keeping `wineconsole` and supplying a private X11 display
+through Xvfb also produced both receipts and exit 37. No .NET version,
+PowerShell payload or registry policy was changed. The exact-candidate producer
+now verifies that its display is reachable and supplies a private one when
+necessary. This preserves the Wineconsole launcher for all consumers; the
+finalizer, Synchro, Chocolatey package lifecycle and Cage adoption still have
+their own qualification gates.
+
+## Repository boundary
+
+CFW owns the input lock, prefix construction, managed/runtime probes and
+foundation packaging. Cage owns OCI acquisition and verification, the runner
+definition passed across that boundary, and the independent application
+consumption proof. The diagnostic interface takes data files, binaries and
+output paths explicitly. A later repository merger can move CFW into a
+foundation directory without making the producer depend on a Cage source-tree
+layout or changing the consumer's artifact trust model.
