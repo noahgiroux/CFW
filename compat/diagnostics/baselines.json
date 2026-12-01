@@ -1,0 +1,49 @@
+[
+  {
+    "family": "wine",
+    "version": "11.0",
+    "profile": "winehq",
+    "image": "ghcr.io/pelagians/cage-wine@sha256:5515773f552f8f5a1f5d897c0f4caa9c4a1add745818eb26133d7c52c61dee18",
+    "configId": "sha256:1faefc01c14ad08e30a3e5b2a1a3db68df96ee78bd226b09646ab71cca63651e"
+  },
+  {
+    "family": "wine-development",
+    "version": "11.23",
+    "profile": "winehq",
+    "image": "ghcr.io/pelagians/cage-wine@sha256:2a0131408f9499ec9a455c510eb1e7382f9b4a43b2dd8f5f59e7f636cac36917",
+    "configId": "sha256:2823d4bd4117dc587cfae39b2553b527824832b31879c1946df99dd16518d3db",
+    "sourceRevision": "6a4bd25bb98dd0a840bef4a5ee8e8f4e07f3a987",
+    "candidateId": "fc5d67ac5ae6396a12411fc1e7b5607bce0694905e301b45afba77663101a4d0",
+    "release": "wine-validation-11.23-2a0131408f94",
+    "archiveSha256": "f8f0d36a2cb4bb2aa51c43c9649e4490c0ac36c03b2c34d54ecf7ebb6d6afc3f"
+  },
+  {
+    "family": "soda",
+    "version": "11.0-10",
+    "profile": "bottles",
+    "image": "ghcr.io/pelagians/cage-wine@sha256:6c9eed4d8d6b7a45555d4490a1779e482c4b762db708c85ff6c2c7236bccfcf9",
+    "configId": "sha256:67b97220b37ca5b8498a98eccab605d09f4ba9d356c24866009eb2d0402ceb7e",
+    "sourceRevision": "75ceacbc281484a46704131ed3c338fbd08d3d3c",
+    "candidateId": "5d7ff856824e569669a038804d1ed56eb2a425a84c822dad146fcc5081bfbf1e",
+    "release": "soda-validation-11.0-10-6c9eed4d8d6b",
+    "archiveSha256": "9cce9789c542a8dac3180bf7d0aeb30bacdd6924d8b77e2c87f11ce0951c5d12"
+  },
+  {
+    "family": "soda-experimental",
+    "version": "11.0-39",
+    "profile": "bottles",
+    "image": "ghcr.io/pelagians/cage-wine@sha256:97ff0f5b55c043b3fd7f16edee5c304b1ec06ef0c6109d71395b13a6fdfc7cb2",
+    "configId": "sha256:5bd829d7156be24c2bde15caf04250b373faae9cec6f259b07ea76de0effbc88",
+    "sourceRevision": "dcb4e370d61aa17887903fcf61cad1a9859dd09d",
+    "candidateId": "8b3addf9637accf17454f9bc339ab262fa38f18b4f8d62eebb76bfbeac1c29c2",
+    "release": "soda-experimental-validation-11.0-39-97ff0f5b55c0",
+    "archiveSha256": "bbadefa52a80849cc4d3cd3c2c2205a4909dce3f630a2f6660837009bd6aa9de"
+  },
+  {
+    "family": "wine-staging",
+    "version": "11.10",
+    "profile": "winehq-staging",
+    "image": "ghcr.io/pelagians/cage-wine-staging@sha256:26440bf05a15dfbbf4898bbf522d7daf6a51e103e9e8c05bd34df9206792256d",
+    "configId": "sha256:d975d3c3e78286a21932671a30c4846ec99761fb478785981d80ca5a06739e83"
+  }
+]

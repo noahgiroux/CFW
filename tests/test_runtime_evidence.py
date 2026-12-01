@@ -26,12 +26,15 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.contract = ROOT / "compat/contract.json"
         self.codes = dict.fromkeys(RETURN_CODE_KEYS, 0)
+        self.codes.update(synchroX64=37, synchroX86=37)
         self.markers = {name: self.root / name for name in MARKER_NAMES}
         for name, path in self.markers.items():
             content = {
                 "pwsh.txt": b"7.6.5",
                 "pwsh-evidence.txt": b"[cfw] pwsh-script-entry\n[cfw] pwsh=7.6.5\n",
                 "prepared-finalizer.txt": b"[cfw] stage=prepared-finalizer-script-entry\n[cfw] stage=prepared-finalizer-complete\n",
+                "synchro-x64.txt": b"synchro-x64-profile-composed",
+                "synchro-x86.txt": b"synchro-x86-profile-composed",
             }.get(name, b"executed")
             path.write_bytes(content)
         self.logs = self.root / "logs"
@@ -69,12 +72,13 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.assertEqual(set(record["checks"]), set(contract["build"]["requiredProofs"]))
         for name in RETURN_CODE_KEYS:
             with self.subTest(observation=name):
+                expected = self.codes[name]
                 self.codes[name] = 42
                 self.assertFalse(self.produce())
                 failed = json.loads(self.evidence.read_text())
                 self.assertEqual(failed["returnCodes"][name], 42)
                 self.assertEqual(failed["status"], "failed")
-                self.codes[name] = 0
+                self.codes[name] = expected
         for label in WINEPATH_LABELS:
             with self.subTest(path=label):
                 status = self.logs / f"winepath-{label}.status"
@@ -170,6 +174,35 @@ class RuntimeEvidenceTests(unittest.TestCase):
                 write_manifest(self.evidence, manifest, archive, self.contract)
             self.assertFalse(manifest.exists())
             self.assertFalse(checksum.exists())
+
+    def test_runner_bound_candidate_seals_its_exact_binding(self):
+        binding = self.root / "runner-binding.json"
+        runner = {"schemaVersion": "cfw.runner-binding/v1", "cfwRevision": os.environ["CFW_SOURCE_REVISION"],
+                  "dependencyLockSha256": os.environ["CFW_RUNTIME_INPUTS_SHA256"],
+                  "target": {"image": os.environ["CFW_WINE_IMAGE"], "sessionContract": os.environ["CFW_WINE_SESSION_CONTRACT"]},
+                  "observed": {"wineVersion": os.environ["CFW_OBSERVED_WINE_VERSION"]}}
+        binding.write_text(json.dumps(runner))
+        contract = json.loads(self.contract.read_text())
+        contract["schemaVersion"] = "cfw.compatibility-contract/v4"
+        contract["build"]["runnerBindingSha256"] = sha256_file(binding)
+        contract_path = self.root / "contract.json"
+        contract_path.write_text(json.dumps(contract))
+        with patch.dict(os.environ, {"CFW_CONTRACT_SCHEMA": contract["schemaVersion"],
+                                      "CFW_CONTRACT_SHA256": sha256_file(contract_path),
+                                      "CFW_RUNNER_BINDING": str(binding)}):
+            self.assertTrue(self.produce())
+            archive = self.root / "prefix.tar.gz"
+            archive.write_bytes(b"test archive")
+            manifest = self.root / "manifest.json"
+            write_manifest(self.evidence, manifest, archive, contract_path)
+            sealed = json.loads(manifest.read_text())
+            self.assertEqual(sealed["schemaVersion"], "cfw.prepared-runtime-manifest/v2")
+            self.assertEqual(sealed["runnerBinding"], runner)
+            self.assertEqual(sealed["runnerBindingSha256"], sha256_file(binding))
+            runner["target"]["image"] += "x"
+            binding.write_text(json.dumps(runner))
+            with self.assertRaisesRegex(ValueError, "does not agree"):
+                self.produce()
 
 
 if __name__ == "__main__":

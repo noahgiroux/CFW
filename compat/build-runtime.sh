@@ -68,7 +68,7 @@ if [[ ! "$CFW_SOURCE_REVISION" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
   echo "[cfw] CFW_SOURCE_REVISION must be a full lowercase Git commit SHA" >&2
   exit 64
 fi
-if [[ ! "$CFW_WINE_IMAGE" =~ ^ghcr\.io/pelagians/cage-wine@sha256:[0-9a-f]{64}$ ]]; then
+if [[ -z "${CFW_RUNNER_BINDING:-}" && ! "$CFW_WINE_IMAGE" =~ ^ghcr\.io/pelagians/cage-wine@sha256:[0-9a-f]{64}$ ]]; then
   echo "[cfw] CFW_WINE_IMAGE must be a ghcr.io/pelagians/cage-wine digest" >&2
   exit 64
 fi
@@ -113,7 +113,11 @@ input_value() {
 }
 
 CFW_RUNTIME_ID="$(input_value runtimeId)"
-if [[ "${CFW_CANDIDATE_BUILD:-0}" == 1 ]]; then
+if [[ -n "${CFW_RUNNER_BINDING:-}" ]]; then
+  compat_contract="$work/candidate-contract.json"
+  python3 "$repo_root/compat/runner_identity.py" contract "$CFW_RUNNER_BINDING" \
+    "$CFW_SOURCE_REVISION" "$CFW_WINE_IMAGE" "$CFW_EXPECTED_WINE_VERSION" "$compat_contract"
+elif [[ "${CFW_CANDIDATE_BUILD:-0}" == 1 ]]; then
   # Vary only the selected Wine version. All producer proof requirements,
   # download locks and release-mode defaults remain owned by CFW.
   compat_contract="$work/candidate-contract.json"
@@ -139,7 +143,8 @@ import json
 import re
 import sys
 contract = json.load(open(sys.argv[1], encoding="utf-8"))
-if contract.get("schemaVersion") != "cfw.compatibility-contract/v3":
+schema = contract.get("schemaVersion")
+if schema not in ("cfw.compatibility-contract/v3", "cfw.compatibility-contract/v4"):
     raise SystemExit("invalid compatibility contract schema")
 candidates = contract["build"]["wineCandidates"]
 if not isinstance(candidates, list) or len(candidates) != 1:
@@ -153,6 +158,8 @@ if session_contract != "cage.selkies-wayland/v1":
 print(contract["schemaVersion"])
 print(value)
 print(session_contract)
+if schema.endswith("/v4"):
+    print(contract["build"]["expectedWineExecutableVersion"])
 PY2
 )
 CFW_CONTRACT_SCHEMA="${contract_identity[0]:?missing compatibility contract schema}"
@@ -163,9 +170,13 @@ if [[ "$CFW_WINE_SESSION_CONTRACT" != "$CFW_CONTRACT_SESSION_CONTRACT" ]]; then
     "$CFW_CONTRACT_SESSION_CONTRACT" "$CFW_WINE_SESSION_CONTRACT" >&2
   exit 64
 fi
-if [[ "$CFW_EXPECTED_WINE_VERSION" != "wine-$CFW_CONTRACT_WINE_VERSION" ]]; then
-  printf '[cfw] Wine selection does not match compatibility contract: expected=wine-%s selected=%s\n' \
-    "$CFW_CONTRACT_WINE_VERSION" "$CFW_EXPECTED_WINE_VERSION" >&2
+contract_wine_executable_version="wine-$CFW_CONTRACT_WINE_VERSION"
+if [[ "$CFW_CONTRACT_SCHEMA" == "cfw.compatibility-contract/v4" ]]; then
+  contract_wine_executable_version="${contract_identity[3]:?missing runner executable version}"
+fi
+if [[ "$CFW_EXPECTED_WINE_VERSION" != "$contract_wine_executable_version" ]]; then
+  printf '[cfw] Wine selection does not match compatibility contract: expected=%s selected=%s\n' \
+    "$contract_wine_executable_version" "$CFW_EXPECTED_WINE_VERSION" >&2
   exit 64
 fi
 CFW_EXPECTED_POWERSHELL_VERSION="$(input_value versions powershell)"
@@ -597,6 +608,10 @@ cp -f "$synchro_cache/powershell64.exe" "$wrapper64"
 cp -f "$synchro_cache/powershell32.exe" "$wrapper32"
 test -s "$wrapper64" && test -s "$wrapper32"
 
+# All remaining package proofs use a local feed. Do not pass host proxy keys
+# into the Windows environment, where upper/lowercase aliases collide.
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy
+
 # Chocolatey keeps its in-process PowerShell host disabled, but several types
 # in choco.exe still reference the legacy System.Management.Automation
 # assembly. CLR type discovery resolves those references before Chocolatey can
@@ -669,6 +684,19 @@ smoke_uninstall_marker="$probe_dir/chocolatey-uninstall.txt"
 rm -f "$synchro64_marker" "$synchro32_marker" "$smoke_install_marker" "$smoke_uninstall_marker"
 synchro64_marker_win="$(winepath_to_windows synchro-x64-marker "$synchro64_marker")"
 synchro32_marker_win="$(winepath_to_windows synchro-x86-marker "$synchro32_marker")"
+# The wrapper accepts a single Windows script path without rejoining a
+# command expression. Prove profile loading and nonzero exit propagation in
+# both architectures with the same checked-in entrypoint.
+for arch in x64 x86; do
+  cat >"$probe_dir/synchro-$arch.ps1" <<PS1
+\$ErrorActionPreference = 'Stop'
+if (\$env:CFW_PROFILE_COMPOSITION -ne 'cfw-runtime-v1') { throw 'CFW profile composition failed' }
+[IO.File]::WriteAllText((Join-Path \$PSScriptRoot 'synchro-$arch.txt'), 'synchro-$arch-profile-composed')
+exit 37
+PS1
+done
+synchro64_script="${synchro64_marker_win%.txt}.ps1"
+synchro32_script="${synchro32_marker_win%.txt}.ps1"
 smoke_feed="$work/smoke-feed"
 build_smoke_package "$smoke_feed"
 smoke_feed_win="$(winepath_to_windows smoke-feed "$smoke_feed")"
@@ -687,9 +715,11 @@ set +e
 python3 "$repo_root/compat/set-chocolatey-policy.py" verify-status \
   "$logs/choco-feature-status.log"
 feature_status_rc="$?"
-timeout --kill-after=15s 300s "${choco_query_launcher[@]}" --version >"$logs/choco-version.log" 2>&1
+# Keep Wine's launcher diagnostics out of the strict one-line version proof.
+timeout --kill-after=15s 300s "${choco_query_launcher[@]}" --version \
+  >"$logs/choco-version.log" 2>"$logs/choco-version-stderr.log"
 choco_rc="$?"
-timeout --kill-after=10s 120s wineserver -w >>"$logs/choco-version.log" 2>&1
+timeout --kill-after=10s 120s wineserver -w >"$logs/choco-version-settle.log" 2>&1
 choco_settle_rc="$?"
 set -e
 trap on_error ERR
@@ -709,8 +739,9 @@ if [[ "$feature_status_command_rc" -ne 0 || "$feature_status_settle_rc" -ne 0 ||
       "$feature_status_rc" -ne 0 || "$choco_rc" -ne 0 || "$choco_settle_rc" -ne 0 || \
       "$choco_version_rc" -ne 0 ]]; then
   printf '[cfw] Chocolatey probe return codes: feature=%s featureSettle=%s featureStatus=%s version=%s versionSettle=%s versionProof=%s\n' \
-    "$feature_status_command_rc" "$feature_status_settle_rc" "$feature_status_rc" \
-    "$choco_rc" "$choco_settle_rc" "$choco_version_rc" >&2
+     "$feature_status_command_rc" "$feature_status_settle_rc" "$feature_status_rc" \
+     "$choco_rc" "$choco_settle_rc" "$choco_version_rc" >&2
+  tail -80 "$logs/choco-version-stderr.log" "$logs/choco-version-settle.log" >&2 || true
   WINEDEBUG=-all timeout --kill-after=15s 90s \
     wine "$choco_win" --version >"$logs/choco-version-direct.log" 2>&1
   choco_direct_rc="$?"
@@ -756,11 +787,13 @@ if [[ "$feature_status_command_rc" -ne 0 || "$feature_status_settle_rc" -ne 0 ||
   printf '[cfw] Chocolatey diagnostic return codes: process=%s settle=%s\n' \
     "$choco_diagnostic_rc" "$choco_diagnostic_settle_rc" >&2
 fi
-timeout --kill-after=15s 300s wineconsole "$wrapper64" -NoLogo -NonInteractive -Command "if (\$env:CFW_PROFILE_COMPOSITION -ne 'cfw-runtime-v1') { throw 'CFW profile composition failed' }; [IO.File]::WriteAllText('$synchro64_marker_win', 'synchro-x64-profile-composed')" >"$logs/synchro-x64.log" 2>&1
+timeout --kill-after=15s 300s wineconsole "$wrapper64" -NoLogo -NonInteractive \
+  -File "$synchro64_script" >"$logs/synchro-x64.log" 2>&1
 synchro64_rc="$?"
 timeout --kill-after=10s 120s wineserver -w >>"$logs/synchro-x64.log" 2>&1
 synchro64_settle_rc="$?"
-timeout --kill-after=15s 300s wineconsole "$wrapper32" -NoLogo -NonInteractive -Command "if (\$env:CFW_PROFILE_COMPOSITION -ne 'cfw-runtime-v1') { throw 'CFW profile composition failed' }; [IO.File]::WriteAllText('$synchro32_marker_win', 'synchro-x86-profile-composed')" >"$logs/synchro-x86.log" 2>&1
+timeout --kill-after=15s 300s wineconsole "$wrapper32" -NoLogo -NonInteractive \
+  -File "$synchro32_script" >"$logs/synchro-x86.log" 2>&1
 synchro32_rc="$?"
 timeout --kill-after=10s 120s wineserver -w >>"$logs/synchro-x86.log" 2>&1
 synchro32_settle_rc="$?"

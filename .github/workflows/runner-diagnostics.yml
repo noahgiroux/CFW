@@ -1,0 +1,108 @@
+name: CFW runner startup diagnostics
+on:
+  pull_request:
+    paths:
+      - 'compat/**'
+      - 'installer.c'
+      - 'choc_install.ps1'
+      - 'winetricks.ps1'
+      - '.github/workflows/runner-diagnostics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [wine, wine-development, soda, soda-experimental, wine-staging]
+    env:
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install independent probe toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-{x86-64,i686} mono-devel msitools jq podman uidmap fuse-overlayfs slirp4netns
+          bash compat/diagnostics/compile.sh "$RUNNER_TEMP/probes"
+          bash compat/compile-installer.sh "$RUNNER_TEMP/ChoCinstaller.exe"
+      - name: Extract the locked PowerShell MSI without running it
+        run: |
+          set -euo pipefail
+          msi="$RUNNER_TEMP/pwsh.msi"
+          url="$(python3 compat/runtime_inputs.py get downloads powershell url)"
+          hash="$(python3 compat/runtime_inputs.py get downloads powershell sha256)"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors --max-time 180 -o "$msi" "$url"
+          printf '%s  %s\n' "$hash" "$msi" | sha256sum --check
+          mkdir "$RUNNER_TEMP/powershell"
+          msiextract -C "$RUNNER_TEMP/powershell" "$msi" >"$RUNNER_TEMP/powershell/files.txt"
+          find "$RUNNER_TEMP/powershell" -name pwsh.exe -printf '%h\n' >"$RUNNER_TEMP/powershell/payload-path"
+          test "$(wc -l <"$RUNNER_TEMP/powershell/payload-path")" = 1
+      - name: Run native, managed and PowerShell probes on the exact candidate
+        run: |
+          set -euo pipefail
+          bash compat/diagnostics/stage-baseline.sh "$FAMILY" "$RUNNER_TEMP/carrier"
+          bash compat/diagnostics/qualify.sh "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/probes" \
+            "$(cat "$RUNNER_TEMP/powershell/payload-path")" "$RUNNER_TEMP/diagnostics"
+          jq -e '.["native-i686"].status == "PASS" and .["native-x86_64"].status == "PASS"
+            and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
+            "$RUNNER_TEMP/diagnostics/observations/observations.json"
+      - name: Build and verify an exact-runner CFW candidate
+        env:
+          CFW_TASK_TIMEOUT: 30m
+        run: |
+          set -euo pipefail
+          find "$RUNNER_TEMP/diagnostics/prefix" "$RUNNER_TEMP/diagnostics/observations/pwsh" -depth -delete
+          CFW_CANDIDATE_INSTALLER="$RUNNER_TEMP/ChoCinstaller.exe" \
+            timeout --kill-after=30s "$CFW_TASK_TIMEOUT" \
+            bash compat/qualify-cage-candidate.sh --target "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/foundation"
+          (cd "$RUNNER_TEMP/foundation" && sha256sum --check cfw-runtime-prefix.tar.gz.sha256)
+          jq -e '(.schemaVersion == "cfw.prepared-runtime-manifest/v2") and
+            .status == "passed" and .runnerBinding.target.family == env.FAMILY' \
+            "$RUNNER_TEMP/foundation/cfw-runtime-manifest.json"
+      - name: Prove native .NET Framework in the prepared prefix
+        run: |
+          set -euo pipefail
+          bash compat/diagnostics/qualify.sh "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/probes" \
+            "$(cat "$RUNNER_TEMP/powershell/payload-path")" "$RUNNER_TEMP/prepared-diagnostics" "$RUNNER_TEMP/foundation"
+          jq -e '.framework.status == "PASS" and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
+            "$RUNNER_TEMP/prepared-diagnostics/observations/observations.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfw-runner-foundation-${{ matrix.family }}
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/foundation/cfw-runtime-prefix.tar.gz
+            ${{ runner.temp }}/foundation/cfw-runtime-prefix.tar.gz.sha256
+            ${{ runner.temp }}/foundation/cfw-runtime-manifest.json
+            ${{ runner.temp }}/foundation/runtime.json
+            ${{ runner.temp }}/foundation/cache/candidate-contract.json
+            ${{ runner.temp }}/foundation/runner-binding.json
+            ${{ runner.temp }}/prepared-diagnostics/observations/observations.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cfw-runner-diagnostics-${{ matrix.family }}
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/carrier/target.json
+            ${{ runner.temp }}/probes/SHA256SUMS
+            ${{ runner.temp }}/diagnostics/runner-binding.json
+            ${{ runner.temp }}/diagnostics/container.log
+            ${{ runner.temp }}/diagnostics/observations/*.*
+            ${{ runner.temp }}/prepared-diagnostics/container.log
+            ${{ runner.temp }}/prepared-diagnostics/observations/*.*
+            ${{ runner.temp }}/foundation/candidate-task-exit
+            ${{ runner.temp }}/foundation/container.log
+            ${{ runner.temp }}/foundation/logs/*.log
+            ${{ runner.temp }}/foundation/runtime.json
+            ${{ runner.temp }}/foundation/cfw-runtime-manifest.json

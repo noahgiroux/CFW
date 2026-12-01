@@ -134,8 +134,10 @@ def write_evidence(path: Path, logs_path: Path, probe_dir: Path, return_codes: d
             succeeded("chocolateyVersionCommand", "chocolateyVersionSettle", "chocolateyVersion")
             and os.environ["CFW_OBSERVED_CHOCOLATEY_VERSION"] == os.environ["CFW_EXPECTED_CHOCOLATEY_VERSION"]
         ),
-        "synchroX64": succeeded("synchroX64", "synchroX64Settle") and "synchro-x64.txt" in marker_hashes,
-        "synchroX86": succeeded("synchroX86", "synchroX86Settle") and "synchro-x86.txt" in marker_hashes,
+        "synchroX64": (return_codes["synchroX64"] == 37 and succeeded("synchroX64Settle")
+                       and read_marker("synchro-x64.txt") == b"synchro-x64-profile-composed"),
+        "synchroX86": (return_codes["synchroX86"] == 37 and succeeded("synchroX86Settle")
+                       and read_marker("synchro-x86.txt") == b"synchro-x86-profile-composed"),
         "chocolateyLifecycle": (
             succeeded("smokeInstall", "smokeInstallSettle", "smokeUninstall", "smokeUninstallSettle")
             and "chocolatey-install.txt" in marker_hashes and "chocolatey-uninstall.txt" in marker_hashes
@@ -162,6 +164,18 @@ def write_evidence(path: Path, logs_path: Path, probe_dir: Path, return_codes: d
         "winepathReturnCodes": winepath_return_codes,
         "markerSha256": marker_hashes,
     }
+    if record["contract"] == "cfw.compatibility-contract/v4":
+        binding_path = Path(os.environ["CFW_RUNNER_BINDING"])
+        binding = json.loads(binding_path.read_text(encoding="utf-8"))
+        if (binding.get("schemaVersion") != "cfw.runner-binding/v1"
+                or binding.get("cfwRevision") != record["sourceRevision"]
+                or binding.get("dependencyLockSha256") != record["runtimeInputsSha256"]
+                or binding["target"]["image"] != record["wine"]["image"]
+                or binding["target"]["sessionContract"] != record["sessionContract"]
+                or binding["observed"]["wineVersion"] != record["wine"]["version"]):
+            raise ValueError("runner binding does not agree with the observed build")
+        record.update(schemaVersion="cfw.runtime-build/v3", runnerBinding=binding,
+                      runnerBindingSha256=sha256_file(binding_path))
     path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return record["status"] == "passed"
 
@@ -174,7 +188,9 @@ def sha256_file(path: Path) -> str:
 def write_manifest(evidence_path: Path, manifest_path: Path, archive_path: Path, contract_path: Path) -> None:
     evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
-    if evidence.get("schemaVersion") != "cfw.runtime-build/v2" or evidence.get("status") != "passed":
+    runner_bound = contract.get("schemaVersion") == "cfw.compatibility-contract/v4"
+    expected_schema = "cfw.runtime-build/v3" if runner_bound else "cfw.runtime-build/v2"
+    if evidence.get("schemaVersion") != expected_schema or evidence.get("status") != "passed":
         raise ValueError("runtime evidence has not passed")
     required_proofs = contract["build"]["requiredProofs"]
     if not isinstance(required_proofs, list) or not required_proofs or len(required_proofs) != len(set(required_proofs)):
@@ -204,6 +220,11 @@ def write_manifest(evidence_path: Path, manifest_path: Path, archive_path: Path,
         "interfaces": contract["artifact"]["interfaces"],
         "status": evidence["status"],
     }
+    if runner_bound:
+        if evidence["runnerBindingSha256"] != contract["build"]["runnerBindingSha256"]:
+            raise ValueError("runner binding digest does not match the compatibility contract")
+        manifest.update(schemaVersion="cfw.prepared-runtime-manifest/v2",
+                        runnerBinding=evidence["runnerBinding"], runnerBindingSha256=evidence["runnerBindingSha256"])
     archive_path.with_name(archive_path.name + ".sha256").write_text(
         f"{archive_sha256}  {archive_path.name}\n", encoding="utf-8"
     )
