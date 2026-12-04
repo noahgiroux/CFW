@@ -32,7 +32,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             gcc-mingw-w64-{x86-64,i686} mono-devel msitools jq podman uidmap fuse-overlayfs slirp4netns
           bash compat/diagnostics/compile.sh "$RUNNER_TEMP/probes"
-          bash compat/compile-installer.sh "$RUNNER_TEMP/ChoCinstaller.exe"
       - name: Extract the locked PowerShell MSI without running it
         run: |
           set -euo pipefail
@@ -55,11 +54,15 @@ jobs:
             and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
             "$RUNNER_TEMP/diagnostics/observations/observations.json"
       - name: Build and verify an exact-runner CFW candidate
+        # Keep the standalone carrier probes above; hold the native installer
+        # until an authorized private workflow is reviewed.
+        if: ${{ false }}
         env:
           CFW_TASK_TIMEOUT: 30m
         run: |
           set -euo pipefail
           find "$RUNNER_TEMP/diagnostics/prefix" "$RUNNER_TEMP/diagnostics/observations/pwsh" -depth -delete
+          bash compat/compile-installer.sh "$RUNNER_TEMP/ChoCinstaller.exe"
           CFW_CANDIDATE_INSTALLER="$RUNNER_TEMP/ChoCinstaller.exe" \
             timeout --kill-after=30s "$CFW_TASK_TIMEOUT" \
             bash compat/qualify-cage-candidate.sh --target "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/foundation"
@@ -68,6 +71,7 @@ jobs:
             .status == "passed" and .runnerBinding.target.family == env.FAMILY' \
             "$RUNNER_TEMP/foundation/cfw-runtime-manifest.json"
       - name: Prove native .NET Framework in the prepared prefix
+        if: ${{ false }}
         run: |
           set -euo pipefail
           bash compat/diagnostics/qualify.sh "$RUNNER_TEMP/carrier/target.json" "$RUNNER_TEMP/probes" \
@@ -75,6 +79,7 @@ jobs:
           jq -e '.framework.status == "PASS" and .modern.status == "PASS" and .["pwsh-x11"].status == "PASS"' \
             "$RUNNER_TEMP/prepared-diagnostics/observations/observations.json"
       - uses: actions/upload-artifact@v4
+        if: ${{ false }}
         with:
           name: cfw-runner-foundation-${{ matrix.family }}
           compression-level: 0

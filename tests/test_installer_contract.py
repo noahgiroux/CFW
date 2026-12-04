@@ -186,6 +186,17 @@ class InstallerOrchestrationContractTests(unittest.TestCase):
         self.assertIn("Installer compile failed", workflow)
         self.assertIn('rc="${PIPESTATUS[0]}"', workflow)
 
+    def test_public_runtime_workflows_hold_native_foundation_execution(self):
+        workflows = ROOT / ".github/workflows"
+        runtime = (workflows / "build-container-runtime.yml").read_text(encoding="utf-8")
+        runtime_job = runtime.split("\n  runtime:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        self.assertIn("\n    if: ${{ false }}\n", runtime_job.split("\n    steps:\n", 1)[0])
+        diagnostics = (workflows / "runner-diagnostics.yml").read_text(encoding="utf-8")
+        for name in ("Build and verify an exact-runner CFW candidate",
+                     "Prove native .NET Framework in the prepared prefix"):
+            step = diagnostics.split(f"- name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+            self.assertIn("        if: ${{ false }}", step.splitlines())
+
     def test_canonical_upstream_changes_are_monitored(self):
         workflow_path = ROOT / ".github/workflows/upstream-watch.yml"
         self.assertTrue(workflow_path.is_file())

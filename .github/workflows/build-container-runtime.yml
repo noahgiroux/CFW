@@ -82,6 +82,9 @@ jobs:
 
   runtime:
     needs: contract
+    # Native installer execution also needs applicable use authorization.
+    # Neither a tag nor manual dispatch supplies that authorization.
+    if: ${{ false }}
     name: wine-${{ matrix.wine }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
